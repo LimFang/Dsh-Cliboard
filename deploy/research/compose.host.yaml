@@ -5,6 +5,7 @@ services:
     user: "${DSH_HOST_UID:?Set the inspected account UID}:${DSH_HOST_GID:?Set the inspected account GID}"
     environment:
       DSH_HOST_CLI_HOME: /host-cli-home
+      DSH_HOST_CLI_SCOPE: account
       CODEX_HOME: /host-cli-home/.codex
       CLAUDE_CONFIG_DIR: /host-cli-home/.claude
       XDG_DATA_HOME: /host-cli-home/.local/share

@@ -373,7 +373,7 @@ def collect(tool):
         sessions, clipped = list_opencode() if tool == 'opencode' else list_json_sessions(tool)
         warnings = ['private_transcript_format'] if any(item['format'] == 'agy-private-db' for item in sessions) else []
         return {'tool': tool, 'observedAt': now(), 'sessions': sessions, 'warnings': warnings, 'truncated': clipped, 'error': None}
-    except (OSError, ValueError, sqlite3.Error) as error:
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, sqlite3.Error) as error:
         message = type(error).__name__ + ': ' + str(error)[:200]
         return {'tool': tool, 'observedAt': now(), 'sessions': [], 'warnings': [message], 'truncated': False, 'error': message}
 
@@ -381,6 +381,8 @@ def collect(tool):
 def codex_entries(record):
     payload = record.get('payload', {})
     timestamp = record.get('timestamp')
+    if record.get('type') == 'session_meta':
+        return [entry('context', json.dumps(payload, ensure_ascii=False), timestamp)]
     if record.get('type') == 'response_item':
         kind = payload.get('type')
         if kind == 'message' and payload.get('role') in ('user', 'assistant', 'developer', 'system'):
@@ -511,7 +513,8 @@ def main():
         emit({'kind': 'detail', 'detail': detail(request)})
         return
     observed, warnings = processes()
-    emit({'kind': 'host', 'host': {'version': 1, 'hostname': socket.gethostname(), 'username': getpass.getuser(), 'platform': sys.platform, 'scope': 'container' if pathlib.Path('/.dockerenv').exists() else 'account', 'observedAt': now(), 'processes': observed, 'warnings': warnings}})
+    scope = os.environ.get('DSH_HOST_CLI_SCOPE', 'container' if pathlib.Path('/.dockerenv').exists() else 'account')
+    emit({'kind': 'host', 'host': {'version': 1, 'hostname': socket.gethostname(), 'username': getpass.getuser(), 'platform': sys.platform, 'scope': scope, 'observedAt': now(), 'processes': observed, 'warnings': warnings}})
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futures = {pool.submit(collect, tool): tool for tool in TOOLS}
         for future in concurrent.futures.as_completed(futures):

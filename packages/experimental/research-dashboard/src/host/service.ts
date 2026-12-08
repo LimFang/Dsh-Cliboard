@@ -64,6 +64,8 @@ function parseInput(value: unknown): SshHostInput {
 export class HostCliService {
   private readonly connections = new Map<HostId, SavedHost>()
   private readonly scans = new Map<ScanId, Scan>()
+  private readonly collections = new Map<HostId, Partial<Record<CliTool, CliSnapshot>>>()
+  private readonly hostLifetimes = new Map<HostId, AbortController>()
   private readonly lifetime = new AbortController()
   private readonly operations = new Set<Promise<unknown>>()
   private readonly ready: Promise<void>
@@ -108,6 +110,9 @@ export class HostCliService {
       if (hostId === 'local') return jsonResponse({ error: 'Local host is built in' }, 400)
       await rm(join(this.config.directory, `${hostId}.json`))
       this.connections.delete(hostId)
+      this.hostLifetimes.get(hostId)?.abort()
+      this.hostLifetimes.delete(hostId)
+      this.collections.delete(hostId)
       for (const [id, scan] of this.scans) if (scan.hostId === hostId) this.scans.delete(id)
       return jsonResponse({ hosts: this.publicHosts() })
     }
@@ -142,6 +147,11 @@ export class HostCliService {
       void this.track(this.run(hostId, { operation: 'snapshot' }, (message) => {
         if (message.kind === 'host') scan.host.resolve(message.host)
         if (message.kind === 'tool') {
+          if (message.tool !== message.snapshot.tool) throw new Error('Collector returned an inconsistent CLI identifier')
+          if (!message.snapshot.error && (hostId === 'local' || this.connections.has(hostId))) {
+            const previous = this.collections.get(hostId) ?? {}
+            this.collections.set(hostId, { ...previous, [message.tool]: message.snapshot })
+          }
           scan.tools[message.tool].resolve(message.snapshot)
         }
       }).then(() => {
@@ -155,14 +165,15 @@ export class HostCliService {
       }))
       return jsonResponse({ scan: scanId, host: await scan.host.promise })
     }
-    const scan = this.scans.get(query.get('scan') as ScanId)
-    if (!scan || scan.hostId !== hostId) return jsonResponse({ error: 'Observation expired. Refresh the host.' }, 410)
     const tool = query.get('tool') as CliTool
     if (!CLI_TOOLS.includes(tool)) return jsonResponse({ error: 'Unknown CLI' }, 400)
-    const snapshot = await scan.tools[tool].promise
     const sessionId = query.get('session') as CliSessionKey | null
-    if (!sessionId) return jsonResponse(snapshot)
-    const session = snapshot.sessions.find(item => item.key === sessionId)
+    if (!sessionId) {
+      const scan = this.scans.get(query.get('scan') as ScanId)
+      if (!scan || scan.hostId !== hostId) return jsonResponse({ error: 'Observation expired. Refresh the host.' }, 410)
+      return jsonResponse(await scan.tools[tool].promise)
+    }
+    const session = this.collections.get(hostId)?.[tool]?.sessions.find(item => item.key === sessionId)
     if (!session) return jsonResponse({ error: 'Unknown session' }, 404)
     const before = query.get('before')
     if (before !== null && !/^\d{1,19}$/.test(before)) return jsonResponse({ error: 'Invalid detail cursor' }, 400)
@@ -190,6 +201,12 @@ export class HostCliService {
     let args = ['-B', '-c', INSPECTOR_SCRIPT]
     const env = { ...process.env }
     const signals = [this.lifetime.signal, AbortSignal.timeout(this.config.timeoutMs)]
+    let hostLifetime = this.hostLifetimes.get(hostId)
+    if (!hostLifetime) {
+      hostLifetime = new AbortController()
+      this.hostLifetimes.set(hostId, hostLifetime)
+    }
+    signals.push(hostLifetime.signal)
     if (requestSignal) signals.push(requestSignal)
     const signal = AbortSignal.any(signals)
     try {

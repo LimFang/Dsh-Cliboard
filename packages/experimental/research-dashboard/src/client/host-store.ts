@@ -66,6 +66,7 @@ export class HostStore {
   }
 
   private updateHost(id: HostId, update: (view: HostView) => HostView): void {
+    if (!this.state.hosts.some(host => host.id === id)) return
     this.update({ ...this.state, views: { ...this.state.views, [id]: update(this.state.views[id] ?? { tools: {}, loading: false }) } })
   }
 

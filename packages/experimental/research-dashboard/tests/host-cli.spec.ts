@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { INSPECTOR_SCRIPT } from '../src/host/inspector.ts'
 import { collectorMessage, type CollectorMessage } from '../src/host/messages.ts'
 import { HostCliService } from '../src/host/service.ts'
+import type { CliSnapshot, HostScan } from '../src/host-models.ts'
 
 let root: string
 let database: DatabaseSync | undefined
@@ -175,6 +176,30 @@ describe('read-only host inspection', () => {
       const response = await service.fetch(new Request('http://dsh/api/host-cli', { method: 'POST', body: '{"address":"-oProxyCommand=bad"}' }))
       expect(response.status).toBe(400)
       expect(await readdir(join(root, 'connections'))).toEqual([])
+    } finally { await service.dispose() }
+  })
+
+  it('keeps known context available after a failed refresh and an expired observation', async () => {
+    const python = join(root, 'python-with-fixtures')
+    const environment = {
+      HOME: root, DSH_HOST_CLI_HOME: root, CODEX_HOME: join(root, '.codex'),
+      CLAUDE_CONFIG_DIR: join(root, '.claude'), XDG_DATA_HOME: join(root, '.local/share'),
+    }
+    await writeFile(python, '#!/usr/bin/env python3\nimport os, sys\nos.environ.update(' + JSON.stringify(environment) +
+      ')\nos.execvp("python3", ["python3"] + sys.argv[1:])\n', { mode: 0o700 })
+    const service = new HostCliService({ directory: join(root, 'connections'), python, timeoutMs: 20000, refreshIntervalMs: 15000 })
+    try {
+      const read = (query: string): Promise<Response> => service.fetch(new Request(`http://dsh/api/host-cli?${query}`))
+      const first = await (await read('op=scan')).json() as HostScan
+      const snapshot = await (await read(`scan=${first.scan}&tool=codex`)).json() as CliSnapshot
+      const session = snapshot.sessions[0]!
+      await write('.codex/sessions/bad.jsonl', [{ type: 'session_meta', payload: 'unsupported header' }])
+      const second = await (await read('op=scan')).json() as HostScan
+      const failed = await (await read(`scan=${second.scan}&tool=codex`)).json() as CliSnapshot
+      expect(failed.error).toContain('AttributeError')
+      const details = await read(`scan=expired&tool=codex&session=${session.key}&source=/etc/passwd`)
+      expect(details.status).toBe(200)
+      expect(await details.text()).toContain('2 passed')
     } finally { await service.dispose() }
   })
 })
