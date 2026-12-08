@@ -21,6 +21,7 @@ const passphrase = randomUUID()
 const key = join(root, 'identity')
 const home = join(root, 'account')
 const config = join(root, 'sshd_config')
+const connections = join(root, 'private connections')
 const active = new Set()
 const sockets = new Set()
 let service
@@ -57,7 +58,7 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const port = server.address().port
-  service = new HostCliService({ directory: join(root, 'connections'), python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
+  service = new HostCliService({ directory: connections, python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
   for (const auth of [{ kind: 'password', password }, { kind: 'key', privateKey: await readFile(key, 'utf8'), passphrase }]) {
     const saved = await service.fetch(new Request('http://dsh/api/host-cli', { method: 'POST', body: JSON.stringify({
       label: auth.kind, address: '127.0.0.1', port, username: account, auth,
@@ -76,7 +77,7 @@ try {
       assert.ok(detail.entries.some(item => item.kind === 'tool-result'), tool)
     }
   }
-  const restored = new HostCliService({ directory: join(root, 'connections'), python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
+  const restored = new HostCliService({ directory: connections, python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
   try {
     const body = await (await restored.fetch(new Request('http://dsh/api/host-cli?op=hosts'))).text()
     assert.equal(JSON.parse(body).hosts.length, 3)

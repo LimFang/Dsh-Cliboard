@@ -141,6 +141,28 @@ describe('read-only host inspection', () => {
     expect(collected).toEqual(Array.from({ length: 1000 }, (_, index) => String(index)))
   })
 
+  it('previews oversized JSONL records and retains the native session ID', async () => {
+    const id = '22222222-2222-4222-8222-222222222222'
+    const path = `.codex/sessions/2026/12/08/rollout-2026-12-08-${id}.jsonl`
+    await write(path, [{
+      type: 'session_meta', payload: { id, base_instructions: { text: 'large context '.repeat(24000) + 'context-end' } },
+    }])
+    const messages = await inspect({ operation: 'snapshot' })
+    const codex = messages.find(item => item.kind === 'tool' && item.tool === 'codex')
+    if (codex?.kind !== 'tool') throw new Error('Expected Codex sessions')
+    const session = codex.snapshot.sessions.find(item => item.id === id)
+    expect(session).toBeDefined()
+    const [first] = await inspect({ operation: 'detail', ...session })
+    if (first?.kind !== 'detail') throw new Error('Expected raw context excerpt')
+    expect(first.detail.truncated).toBe(true)
+    expect(first.detail.entries[0]?.text).toContain('context-end')
+    expect(first.detail.before).not.toBeNull()
+    const [earlier] = await inspect({ operation: 'detail', ...session, before: first.detail.before })
+    if (earlier?.kind !== 'detail') throw new Error('Expected earlier raw context excerpt')
+    expect(earlier.detail.entries.length).toBeGreaterThan(0)
+    expect(Number(earlier.detail.before)).toBeLessThan(Number(first.detail.before))
+  })
+
   it.skipIf(process.platform !== 'linux')('finds an already running CLI without a launcher or registration', async () => {
     const process = spawn('/bin/sleep', ['60'], { argv0: 'codex', stdio: 'ignore' })
     const exited = once(process, 'exit')

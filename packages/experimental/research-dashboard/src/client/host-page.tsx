@@ -93,7 +93,10 @@ function ToolCard({ tool, view, t, onSelect }: {
   const load = view?.tools[tool]
   const processes = view?.observation?.host.processes[tool] ?? []
   return <section className={css.attempt} aria-label={t(tool)}>
-    <header className={css.attemptHeader}><h2>{t(tool)}</h2><span className={css.meta}>{t('processCount')} {processes.length}</span></header>
+    <header className={css.attemptHeader}>
+      <h2>{t(tool)}</h2>
+      {view?.observation && <span className={css.meta}>{t('processCount')} {processes.length}</span>}
+    </header>
     {processes.map(process => <div className={css.process} key={`${process.pid}:${process.started}`}>
       <span className={css.status}>{t('processOpen')} · {t('processId')} {process.pid}</span>
       <code>{process.command}</code>

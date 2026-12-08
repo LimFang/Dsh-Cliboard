@@ -81,7 +81,9 @@ export class HostStore {
       this.update({ hosts, views: this.state.views })
       await Promise.all(hosts.map(host => this.refresh(host.id)))
       if (!this.lifetime.signal.aborted) this.timer = setInterval(() => {
-        for (const host of this.state.hosts) void this.refresh(host.id)
+        for (const host of this.state.hosts) {
+          if (!this.state.views[host.id]?.error) void this.refresh(host.id)
+        }
       }, refreshIntervalMs)
     } catch (error) {
       this.update({ ...this.state, error: String(error) })

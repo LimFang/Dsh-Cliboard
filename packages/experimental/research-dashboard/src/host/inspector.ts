@@ -76,14 +76,20 @@ def file_page(path, before=None):
         if before is not None:
             end = min(end, int(before))
         start = max(0, end - PAGE_BYTES)
+        boundary = True
+        if start:
+            stream.seek(start - 1)
+            boundary = stream.read(1) == b'\n'
         stream.seek(start)
         data = stream.read(end - start)
-    if start:
+    window = data
+    if start and not boundary:
         newline = data.find(b'\n')
         if newline == -1:
-            return [], str(start), True
-        start += newline + 1
-        data = data[newline + 1:]
+            data = b''
+        else:
+            start += newline + 1
+            data = data[newline + 1:]
     lines = data.splitlines(keepends=True)
     # An actively appended partial record is retried by the next detail request.
     if lines and not lines[-1].endswith(b'\n'):
@@ -92,6 +98,11 @@ def file_page(path, before=None):
     for line in lines:
         records.append((start, json_value(line)))
         start += len(line)
+    if not records and window:
+        fragment = window[-12 * 1024:]
+        position = end - len(fragment)
+        records = [(position, {'_dsh_excerpt': fragment.decode('utf-8', 'replace')})]
+        return records, str(position) if position else None, True
     return records, str(records[0][0]) if records and records[0][0] else None, end > PAGE_BYTES
 
 
@@ -255,7 +266,8 @@ def list_json_sessions(tool):
             records = head_records(path)
             if tool == 'codex':
                 header = next((record.get('payload', {}) for record in records if record.get('type') == 'session_meta'), {})
-                identifier = header.get('id', path.stem)
+                filename_id = re.search(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', path.stem)
+                identifier = header.get('id', filename_id.group(0) if filename_id else path.stem)
                 cwd = header.get('cwd')
                 first = next((record.get('payload', {}) for record in records if record.get('type') == 'response_item' and record.get('payload', {}).get('role') == 'user'), {})
                 title = text_of(first.get('content', '')) or identifier
@@ -374,7 +386,9 @@ def detail(request):
         records, cursor, truncated = file_page(source, before)
         for position, record in records:
             previous_count = len(entries)
-            if format_name == 'codex-jsonl':
+            if '_dsh_excerpt' in record:
+                entries.append(entry('context', record['_dsh_excerpt']))
+            elif format_name == 'codex-jsonl':
                 entries.extend(codex_entries(record))
             elif format_name == 'claude-jsonl':
                 entries.extend(claude_entries(record))

@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 RUN DSH_CLIENT_COMMIT_HASH="$SOURCE_COMMIT" DSH_GATE_CONCURRENCY=1 pnpm run build:artifacts
 RUN pnpm run build:check \
-    && pnpm exec vitest run packages/experimental/research-dashboard/tests/host-cli.spec.ts \
+    && pnpm exec vitest run packages/experimental/research-dashboard/tests/host-cli.spec.ts packages/experimental/research-dashboard/tests/host-store.client.spec.ts \
     && node --import tsx/esm packages/experimental/research-dashboard/tests/ssh-smoke.mjs
 
 FROM node:24.22.3-bookworm-slim

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { isIP } from 'node:net'
 import type { CliDetail, CliSessionKey, CliSnapshot, CliTool, HostConnection, HostId, HostInfo, ScanId, SshHostInput } from '../host-models.ts'
@@ -227,8 +227,10 @@ export class HostCliService {
         env.DISPLAY = 'dsh-host-inspection'
         env.DSH_HOST_CLI_SECRET_PATH = secret
         const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
+        const knownHosts = join(this.config.directory, 'known_hosts')
+          .replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')
         executable = 'ssh'
-        args = ['-T', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${join(this.config.directory, 'known_hosts')}`,
+        args = ['-T', '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile="${knownHosts}"`,
           '-o', 'ForwardAgent=no', '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no', '-o', 'NumberOfPasswordPrompts=1',
           '-o', 'ConnectTimeout=10', '-p', String(host.port), '-l', host.username]
         if (host.auth.kind === 'key') {
@@ -291,5 +293,5 @@ export class HostCliService {
  * @returns Absolute connection-state directory.
  */
 export function hostCliDirectory(directory: string | undefined): string {
-  return directory ?? join(process.env.DSH_HOME ?? join(homedir(), '.deepseek-harness'), 'host-cli')
+  return resolve(directory ?? join(process.env.DSH_HOME ?? join(homedir(), '.deepseek-harness'), 'host-cli'))
 }
