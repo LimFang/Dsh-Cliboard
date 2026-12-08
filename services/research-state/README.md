@@ -42,4 +42,4 @@ Task input is the manifest's `task` object. Events carry `taskId`, `attemptId`, 
 
 To import prior work, register the task, then send start and terminal events with their recorded timestamps and artifact references. To move a runner, point it at the existing service. If old artifact files move, mount their new location under the same store ID. To move the service, stop the original process before transferring the SQLite database and any accompanying WAL files, or use SQLite's online backup facility.
 
-Run the service checks with `node --test services/research-state/tests/*.test.mjs` from the repository root. See the [DSH panel instructions](../../packages/experimental/research-dashboard/README.md) for the Mac connection.
+Run the service checks with `node --test services/research-state/tests/*.test.mjs` from the repository root. After building the fork and installing Playwright Chromium, run `node services/research-state/tests/web-smoke.mjs` to exercise the built Web profile with temporary task and artifact fixtures. See the [DSH panel instructions](../../packages/experimental/research-dashboard/README.md) for the Mac connection.
