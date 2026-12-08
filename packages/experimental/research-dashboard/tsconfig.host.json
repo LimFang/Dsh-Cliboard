@@ -7,6 +7,9 @@
   },
   "references": [
     {
+      "path": "../../util/brand"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {
@@ -15,6 +18,10 @@
   ],
   "files": [
     "src/index.ts",
-    "src/route.ts"
+    "src/route.ts",
+    "src/host-models.ts",
+    "src/host/inspector.ts",
+    "src/host/messages.ts",
+    "src/host/service.ts"
   ]
 }

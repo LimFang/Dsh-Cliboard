@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout } from 'node:timers/promises'
 import { createStateServer } from '../server.mjs'
+import { cliEnvironment, writeCliFixtures } from './host-fixture.mjs'
 import {
   launchUrl, redactLaunchTokens, seedSmokeTask, stateClient, testOverlay, verifyResearchWeb, writeSmokeArtifacts,
 } from './web-fixture.mjs'
@@ -25,7 +26,7 @@ const probe = createServer()
 const port = await listen(probe)
 await new Promise(resolve => probe.close(resolve))
 const env = {
-  ...process.env, DSH_HOME: join(temp, 'dsh-home'), DSH_RESEARCH_OPERATOR_TOKEN: operatorToken,
+  ...process.env, ...cliEnvironment(join(temp, 'cli-home')), DSH_HOME: join(temp, 'dsh-home'), DSH_RESEARCH_OPERATOR_TOKEN: operatorToken,
   DSH_RESEARCH_URL: `http://127.0.0.1:${statePort}`,
 }
 let child
@@ -35,6 +36,7 @@ try {
   const overlay = join(temp, 'test.patch.yml')
   await writeFile(overlay, testOverlay)
   await writeSmokeArtifacts(temp)
+  await writeCliFixtures(join(temp, 'cli-home'))
   await seedSmokeTask(stateClient(env.DSH_RESEARCH_URL, operatorToken))
   child = spawn(process.execPath, ['--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', '--patch', 'packages/experimental/research-dashboard/cordis.source.patch.yml',
     '--patch', overlay, '--no-open', '--port', String(port)],

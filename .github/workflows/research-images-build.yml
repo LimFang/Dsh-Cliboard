@@ -15,6 +15,7 @@ jobs:
     env:
       DSH_RESEARCH_STATE_IMAGE: dsh-research-state:${{ github.sha }}
       DSH_RESEARCH_WEB_IMAGE: dsh-research-web:${{ github.sha }}
+      DSH_RESEARCH_TEST_CAPTURE_DIR: ${{ runner.temp }}/host-cli-previews
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -47,6 +48,14 @@ jobs:
       - name: Test the built images through Compose
         run: node deploy/research/test-images.mjs
 
+      - name: Keep the assembled CLI panel previews
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: host-cli-previews
+          path: ${{ env.DSH_RESEARCH_TEST_CAPTURE_DIR }}
+          if-no-files-found: ignore
+
       - name: Push the tested images and record their digests
         if: inputs.publish
         env:
@@ -58,7 +67,7 @@ jobs:
           trap 'docker logout ghcr.io >/dev/null' EXIT
           release_dir="$RUNNER_TEMP/dsh-research-release"
           mkdir -p "$release_dir"
-          cp deploy/research/{compose.yaml,runtime.env.example,README.md} "$release_dir/"
+          cp deploy/research/{compose.yaml,compose.host.yaml,runtime.env.example,README.md} "$release_dir/"
 
           publish_image() {
             local name="$1" image="$2" key="$3"

@@ -1,16 +1,21 @@
-/** Mac Host plugin that connects the browser panel to one research state service. */
+/** Host routes for research state and read-only local or SSH CLI observations. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import { RESEARCH_ROUTE } from './route.ts'
+import { HOST_CLI_ROUTE, RESEARCH_ROUTE } from './route.ts'
+import { HostCliService, hostCliDirectory } from './host/service.ts'
 
 /** Authenticated Fetch routes are owned by the Host Connection. */
 export const inject = ['connection']
 
 /** Host-only service address and operator credential. */
 export interface Config {
-  endpoint: string
-  operatorToken: string
+  endpoint?: string
+  operatorToken?: string
+  hostCliDirectory?: string
+  hostCliPython?: string
+  hostCliTimeoutMs?: number
+  hostCliRefreshMs?: number
 }
 
 /**
@@ -19,18 +24,44 @@ export interface Config {
  * @param config - service origin and operator token.
  */
 export function apply(ctx: Context, config: Config): void {
-  const endpoint = new URL(config.endpoint)
-  if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
+  const refreshIntervalMs = config.hostCliRefreshMs ?? 15000
+  if (!Number.isSafeInteger(refreshIntervalMs) || refreshIntervalMs < 5000 || refreshIntervalMs > 300_000) {
+    throw new Error('Host inspection refresh interval must be between 5 and 300 seconds')
+  }
+  const inspector = new HostCliService({
+    directory: hostCliDirectory(config.hostCliDirectory), python: config.hostCliPython ?? 'python3',
+    timeoutMs: config.hostCliTimeoutMs ?? 20000, refreshIntervalMs,
+  })
+  ctx.effect(() => () => inspector.dispose(), 'host CLI: collector lifetime')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: HOST_CLI_ROUTE,
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      // Host Connection checks the browser Origin against the listener authority.
+      if (request.method !== 'GET' && !request.headers.has('origin')) {
+        return Response.json({ error: 'A same-origin request is required' }, { status: 403 })
+      }
+      try { return await inspector.fetch(request) }
+      catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : 'Host inspection failed' }, { status: 502, headers: { 'Cache-Control': 'no-store' } })
+      }
+    },
+  }), 'host CLI: owner-only inspection route')
+  const endpoint = config.endpoint === undefined ? undefined : new URL(config.endpoint)
+  if (endpoint && (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password)) {
     throw new Error('Research state endpoint must be an HTTP(S) origin without credentials')
   }
-  if (!/^[A-Za-z0-9._~+/=-]{24,256}$/.test(config.operatorToken ?? '')) {
+  if (endpoint && !/^[A-Za-z0-9._~+/=-]{24,256}$/.test(config.operatorToken ?? '')) {
     throw new Error('Configure a research state operator token on the Host')
   }
+  if (config.operatorToken && !endpoint) throw new Error('Configure a research state endpoint with its operator token')
   ctx.effect(() => ctx.connection.fetch.register({
     path: RESEARCH_ROUTE,
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: async (request) => {
+      if (!endpoint) return Response.json({ error: 'Research state service is not configured' }, { status: 503 })
       const { searchParams } = new URL(request.url)
       const id = searchParams.get('id')
       const artifact = searchParams.get('artifact')

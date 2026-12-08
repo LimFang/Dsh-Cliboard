@@ -169,3 +169,95 @@
   border-radius: 6px;
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
+
+.hostPicker, .formFields label {
+  display: grid;
+  gap: 6px;
+}
+
+.hostPicker {
+  margin-bottom: 12px;
+}
+
+.page select, .page input, .page textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border: 1px solid var(--dsh-line, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: 6px;
+  font: inherit;
+  padding: 7px 9px;
+}
+
+.cliGrid, .formFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.hostMeta {
+  margin: 16px 0;
+}
+
+.hostMeta p {
+  margin: 5px 0;
+}
+
+.process {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--dsh-line, color-mix(in srgb, currentColor 16%, transparent));
+}
+
+.process code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sectionTitle {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.connectionForm {
+  padding: 16px;
+  border: 1px solid var(--dsh-line, color-mix(in srgb, currentColor 16%, transparent));
+  border-radius: 10px;
+  margin: 16px 0;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.contextEntries {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.contextEntry pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  max-height: 360px;
+  overflow: auto;
+}
+
+@media (max-width: 760px) {
+  .cliGrid, .formFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}

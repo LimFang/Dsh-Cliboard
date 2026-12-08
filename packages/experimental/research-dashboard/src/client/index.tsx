@@ -10,8 +10,11 @@ import { IconFlatListOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitive
 import { RESEARCH_ROUTE } from '../route.ts'
 import { ResearchPage } from './page.tsx'
 import { en, NS, zh } from './locales.ts'
+import { HostPage } from './host-page.tsx'
+import { HostStore } from './host-store.ts'
 
 const PANEL = 'research-tasks' as MainPanelId
+const HOST_PANEL = 'host-cli-sessions' as MainPanelId
 
 /** Sidebar and panel registrations require the locale and Slot registries. */
 export const inject = ['locale', 'slots'] as const
@@ -27,7 +30,22 @@ function ResearchIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'research dashboard: dictionaries')
   const t = ctx.locale.bind(NS)
+  const hosts = new HostStore()
+  ctx.effect(() => {
+    hosts.start()
+    return () => { hosts.dispose() }
+  }, 'host CLI: automatic parallel discovery')
   ctx.effect(function* () {
+    yield ctx.slots.inject('main', () => ctx.slots.register({
+      name: 'main', key: HOST_PANEL, locale: NS,
+      inject: () => ({
+        getHostState: hosts.getSnapshot, subscribeHostState: hosts.subscribe,
+        refresh: hosts.refresh, add: hosts.add, remove: hosts.remove,
+      }),
+    }, HostPage))
+    yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist', id: HOST_PANEL, order: 24, locale: NS, label: () => t('cliTitle'),
+    }, ResearchIcon))
     yield ctx.slots.inject('main', () => ctx.slots.register({
       name: 'main',
       key: PANEL,
@@ -38,7 +56,7 @@ export function apply(ctx: Context): void {
           url.search = query.toString()
           const response = await fetch(url, { signal, cache: 'no-store' })
           if (!response.ok) throw new Error(`Research state HTTP ${response.status}`)
-          return response.json()
+          return response.json() as Promise<T>
         },
       }),
     }, ResearchPage))

@@ -1,0 +1,17 @@
+# Optional Linux host visibility for an account whose UID/GID can read the CLI stores.
+services:
+  web:
+    pid: host
+    user: "${DSH_HOST_UID:?Set the inspected account UID}:${DSH_HOST_GID:?Set the inspected account GID}"
+    environment:
+      DSH_HOST_CLI_HOME: /host-cli-home
+      CODEX_HOME: /host-cli-home/.codex
+      CLAUDE_CONFIG_DIR: /host-cli-home/.claude
+      XDG_DATA_HOME: /host-cli-home/.local/share
+    volumes:
+      - type: bind
+        source: ${DSH_HOST_HOME:?Set the inspected account home directory}
+        target: /host-cli-home
+        read_only: true
+        bind:
+          create_host_path: false

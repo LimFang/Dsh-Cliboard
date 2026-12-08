@@ -3,16 +3,22 @@ FROM node:24.22.3-bookworm AS build
 ARG SOURCE_COMMIT
 WORKDIR /app
 COPY . .
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y openssh-server python3 \
+    && rm -rf /var/lib/apt/lists/*
 RUN npm install --global pnpm@11.28.5
 RUN --mount=type=cache,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 RUN DSH_CLIENT_COMMIT_HASH="$SOURCE_COMMIT" DSH_GATE_CONCURRENCY=1 pnpm run build:artifacts
+RUN pnpm run build:check \
+    && pnpm exec vitest run packages/experimental/research-dashboard/tests/host-cli.spec.ts \
+    && node --import tsx/esm packages/experimental/research-dashboard/tests/ssh-smoke.mjs
 
 FROM node:24.22.3-bookworm-slim
 ARG SOURCE_COMMIT
 LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y ca-certificates git \
+    && apt-get install --no-install-recommends -y ca-certificates git openssh-client python3 \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o node -g node /dsh-home
 WORKDIR /app

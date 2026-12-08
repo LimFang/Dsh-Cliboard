@@ -2,6 +2,7 @@
 
 type Status = 'running' | 'completed' | 'failed'
 
+/** Latest attempt status used in the task list. */
 export interface Head {
   status: Status
   heartbeatAt: string
@@ -17,13 +18,16 @@ interface Task {
   dimensions: Record<string, string>
 }
 
+/** One page of task summaries. */
 export interface TaskList {
   tasks: (Task & { latest: Head | null })[]
   more: boolean
 }
 
+/** Previewable artifact names in the research API. */
 export type ArtifactName = 'config' | 'log' | 'result' | 'patch'
 
+/** External store and path reference for an artifact. */
 export interface ArtifactRef {
   store: string
   path: string
@@ -31,6 +35,7 @@ export interface ArtifactRef {
 
 type ExecutionField = 'repo' | 'commit' | 'snapshot' | 'imageDigest' | 'agent' | 'host' | 'parentAttemptId'
 
+/** Recorded execution attempt and external artifact references. */
 export interface Attempt {
   id: string
   status: Status
@@ -45,11 +50,13 @@ export interface Attempt {
   results?: Record<string, number | boolean | string>
 }
 
+/** Task metadata and one page of attempt history. */
 export interface TaskDetail extends Task {
   attempts: Attempt[]
   more: boolean
 }
 
+/** Bounded text preview returned by the artifact store. */
 export interface Preview {
   text: string
   truncated: boolean

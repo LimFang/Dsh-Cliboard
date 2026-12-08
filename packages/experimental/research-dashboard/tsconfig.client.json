@@ -7,10 +7,14 @@
   },
   "include": [
     "src/client",
+    "src/host-models.ts",
     "src/route.ts",
     "src/css-modules.d.ts"
   ],
   "references": [
+    {
+      "path": "../../util/brand"
+    },
     {
       "path": "../../../vendor/cordis"
     },

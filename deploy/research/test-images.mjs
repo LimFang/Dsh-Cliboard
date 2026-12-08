@@ -10,6 +10,7 @@ import {
   launchUrl, redactLaunchTokens, seedSmokeTask, stateClient, testOverlay,
   verifyPersistedSmokeTask, verifyResearchWeb, writeSmokeArtifacts,
 } from '../../services/research-state/tests/web-fixture.mjs'
+import { writeCliFixtures } from '../../services/research-state/tests/host-fixture.mjs'
 
 const run = promisify(execFile)
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -38,13 +39,23 @@ let composeAttempted = false
 try {
   await chmod(temp, 0o755)
   await writeSmokeArtifacts(temp)
+  await writeCliFixtures(join(temp, 'cli-home'))
   for (const name of ['check.log', 'config.json']) await chmod(join(temp, name), 0o644)
   await writeFile(patch, testOverlay)
   await chmod(patch, 0o644)
   await writeFile(overlay, [
     'services:',
     '  web:',
+    '    environment:',
+    '      DSH_HOST_CLI_HOME: /cli-home',
+    '      CODEX_HOME: /cli-home/.codex',
+    '      CLAUDE_CONFIG_DIR: /cli-home/.claude',
+    '      XDG_DATA_HOME: /cli-home/.local/share',
     '    volumes:',
+    '      - type: bind',
+    `        source: ${join(temp, 'cli-home')}`,
+    '        target: /cli-home',
+    '        read_only: true',
     '      - type: bind',
     '        source: ${DSH_RESEARCH_TEST_PATCH}',
     '        target: /dsh-home/cordis.patch.yml',

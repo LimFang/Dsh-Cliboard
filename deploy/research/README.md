@@ -24,3 +24,9 @@ docker compose --env-file release.env --env-file runtime.env up -d --no-build --
 Read the login URL with `docker compose --env-file release.env --env-file runtime.env logs web`. From the browser machine, use `ssh -N -L 127.0.0.1:13080:127.0.0.1:13080 YOUR_SERVER` and open the full URL printed by Web. Forward the configured Web port if you change it.
 
 Compose stores the API database in the `state` volume and the DSH profile in `web-home`. To move existing history, restore a consistent backup of the state volume before starting the new API. Mount the files with their original paths relative to the `runs` store. For an upgrade, use the deployment artifact that matches the desired version and reuse your runtime environment and volumes.
+
+## CLI inspection
+
+The Web image includes Python and OpenSSH. Opening DSH starts read-only collection and refreshes every saved host's four CLI readers concurrently. Add a host in CLI sessions using an SSH account and password or private key. The remote account needs Python 3.11 or newer. Connection credentials and SSH host keys persist under `/dsh-home/host-cli` in `web-home`. The inspected account retains its original transcripts. See the [host API reference](../../packages/experimental/research-dashboard/README.md#host-inspection-api) for formats and bounds.
+
+The built-in current Host reports the container's process visibility. To inspect the Linux server directly, include `compose.host.yaml` and set `DSH_HOST_HOME`, `DSH_HOST_UID`, and `DSH_HOST_GID` to the account that owns the CLI sessions. Its home is mounted read-only and the Web container shares the host PID namespace. That UID must also have write access to the existing `web-home` volume. Alternatively, add the server's account through the SSH form. Both paths use the same host inspection protocol.
