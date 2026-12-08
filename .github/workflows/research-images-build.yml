@@ -15,7 +15,6 @@ jobs:
     env:
       DSH_RESEARCH_STATE_IMAGE: dsh-research-state:${{ github.sha }}
       DSH_RESEARCH_WEB_IMAGE: dsh-research-web:${{ github.sha }}
-      DSH_RESEARCH_TEST_CAPTURE_DIR: ${{ runner.temp }}/host-cli-previews
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -46,6 +45,8 @@ jobs:
           printf 'DSH_RESEARCH_TEST_BROWSER_ROOT=%s\n' "$browser_root" >> "$GITHUB_ENV"
 
       - name: Test the built images through Compose
+        env:
+          DSH_RESEARCH_TEST_CAPTURE_DIR: ${{ runner.temp }}/host-cli-previews
         run: node deploy/research/test-images.mjs
 
       - name: Keep the assembled CLI panel previews
@@ -53,7 +54,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: host-cli-previews
-          path: ${{ env.DSH_RESEARCH_TEST_CAPTURE_DIR }}
+          path: ${{ runner.temp }}/host-cli-previews
           if-no-files-found: ignore
 
       - name: Push the tested images and record their digests
