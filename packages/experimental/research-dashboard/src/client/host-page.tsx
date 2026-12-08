@@ -37,7 +37,7 @@ export function HostPage({ getHostState, subscribeHostState, refresh, add, remov
     <header className={css.header}>
       <div><h1>{t('cliTitle')}</h1>
         <label className={css.hostPicker}>{t('hostLabel')}
-          <select value={host} onChange={(event) => {
+          <select aria-label={t('hostLabel')} value={host} onChange={(event) => {
             setHost(event.target.value as HostId)
             setSelection(undefined)
             setError(undefined)
@@ -146,7 +146,8 @@ function HostForm({ t, add, onAdded, onCancel }: { t: Translate; add: Props['add
       <label>{t('sshAddress')}<input name="address" required autoComplete="off" /></label>
       <label>{t('sshUser')}<input name="username" required autoComplete="username" /></label>
       <label>{t('sshPort')}<input name="port" type="number" min={1} max={65535} defaultValue={22} required /></label>
-      <label>{t('sshAuth')}<select value={kind} onChange={(event) => { setKind(event.target.value as 'password' | 'key') }}>
+      <label>{t('sshAuth')}<select aria-label={t('sshAuth')} value={kind}
+        onChange={(event) => { setKind(event.target.value as 'password' | 'key') }}>
         <option value="key">{t('sshKey')}</option><option value="password">{t('sshPassword')}</option>
       </select></label>
       {kind === 'password' ? <label>{t('sshPassword')}<input name="password" type="password" required autoComplete="off" /></label> : <>
