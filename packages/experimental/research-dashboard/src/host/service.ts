@@ -101,8 +101,13 @@ export class HostCliService {
    * @param request - Request admitted by the DSH Host Connection.
    * @returns JSON response containing metadata or bounded recorded context.
    */
-  async fetch(request: Request): Promise<Response> {
+  fetch(request: Request): Promise<Response> {
+    return this.track(this.serve(request))
+  }
+
+  private async serve(request: Request): Promise<Response> {
     await this.ready
+    this.lifetime.signal.throwIfAborted()
     const query = new URL(request.url).searchParams
     const hostId = (query.get('host') ?? 'local') as HostId
     if (hostId !== 'local' && !this.connections.has(hostId)) return jsonResponse({ error: 'Unknown host' }, 404)

@@ -180,6 +180,14 @@ describe('read-only host inspection', () => {
     } finally { await service.dispose() }
   })
 
+  it('rejects new operations after the collector lifetime ends', async () => {
+    const directory = join(root, 'connections')
+    const service = new HostCliService({ directory, python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
+    await service.dispose()
+    await expect(service.fetch(new Request('http://dsh/api/host-cli?op=hosts'))).rejects.toThrow()
+    expect(await readdir(directory)).toEqual([])
+  })
+
   it('keeps known context available after a failed refresh and an expired observation', async () => {
     const python = join(root, 'python-with-fixtures')
     const environment = {
