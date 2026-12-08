@@ -1,0 +1,81 @@
+/** Panel copy follows the active DSH UI locale. */
+
+export const NS = 'researchDashboard'
+
+export const zh = {
+  title: '研究任务',
+  project: '项目',
+  updated: '最近更新',
+  refresh: '刷新',
+  back: '返回任务',
+  loading: '正在读取任务',
+  failedLoad: '无法读取研究状态，请检查状态服务连接后重试',
+  failedPreview: '产物预览不可用，请查看下面的存储路径',
+  empty: '暂无任务',
+  noAttempts: '等待执行',
+  previous: '上一页',
+  next: '下一页',
+  queued: '待执行',
+  running: '运行中',
+  stale: '心跳超时',
+  completed: '执行完成',
+  failed: '执行失败',
+  heartbeat: '最后心跳',
+  failureStage: '失败阶段',
+  exitCode: '退出码',
+  results: '评测结果',
+  truncated: '仅显示文件的一部分',
+  config: '配置',
+  log: '日志尾部',
+  result: '结果文件',
+  patch: '代码改动',
+  repo: '代码仓库',
+  commit: 'Git commit',
+  snapshot: '工作区快照',
+  imageDigest: '镜像摘要',
+  agent: '负责 Agent',
+  host: '执行节点',
+  parentAttemptId: '前序执行',
+} as const
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap {
+    researchDashboard: keyof typeof zh
+  }
+}
+
+export const en: Record<keyof typeof zh, string> = {
+  title: 'Research tasks',
+  project: 'Project',
+  updated: 'Last update',
+  refresh: 'Refresh',
+  back: 'All tasks',
+  loading: 'Loading research tasks',
+  failedLoad: 'Could not load research state. Check the service connection and try again.',
+  failedPreview: 'Preview unavailable. See the storage path below.',
+  empty: 'No tasks yet',
+  noAttempts: 'Waiting for the first run',
+  previous: 'Previous page',
+  next: 'Next page',
+  queued: 'Queued',
+  running: 'Running',
+  stale: 'Heartbeat overdue',
+  completed: 'Run completed',
+  failed: 'Run failed',
+  heartbeat: 'Last heartbeat',
+  failureStage: 'Failure stage',
+  exitCode: 'Exit code',
+  results: 'Evaluation results',
+  truncated: 'Showing part of the file',
+  config: 'Config',
+  log: 'Log tail',
+  result: 'Result file',
+  patch: 'Code patch',
+  repo: 'Repository',
+  commit: 'Git commit',
+  snapshot: 'Workspace snapshot',
+  imageDigest: 'Image digest',
+  agent: 'Assigned agent',
+  host: 'Execution host',
+  parentAttemptId: 'Previous attempt',
+}

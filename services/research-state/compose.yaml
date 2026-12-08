@@ -1,0 +1,16 @@
+services:
+  state:
+    build: .
+    ports:
+      - "127.0.0.1:${DSH_RESEARCH_HOST_PORT:-8098}:8098"
+    environment:
+      DSH_RESEARCH_OPERATOR_TOKEN: ${DSH_RESEARCH_OPERATOR_TOKEN:?Set an operator token}
+      DSH_RESEARCH_WORKER_TOKENS: ${DSH_RESEARCH_WORKER_TOKENS:-}
+      DSH_RESEARCH_ARTIFACT_STORES: '{"runs":"/artifacts"}'
+    volumes:
+      - state:/state
+      - ${DSH_RESEARCH_ARTIFACT_ROOT:?Set an artifact directory}:/artifacts:ro
+    restart: unless-stopped
+    stop_grace_period: 35s
+volumes:
+  state:

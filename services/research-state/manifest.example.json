@@ -1,0 +1,17 @@
+{
+  "task": {
+    "id": "codema-parser-replay",
+    "project": "codema",
+    "title": "Replay parser checkpoint",
+    "dimensions": { "strategy": "Maintain" }
+  },
+  "store": "runs",
+  "artifactRoot": "/srv/research-artifacts",
+  "execution": {
+    "repo": "CodeMa",
+    "commit": "REPLACE_WITH_GIT_COMMIT",
+    "imageDigest": "REPLACE_WITH_IMAGE_DIGEST",
+    "agent": "Codex"
+  },
+  "outputs": { "config": "config.json", "result": "result.json", "patch": "changes.patch" }
+}

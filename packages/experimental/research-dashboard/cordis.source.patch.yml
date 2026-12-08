@@ -1,0 +1,6 @@
+- insert:
+    - id: research-dashboard
+      name: './src/index.ts'
+      config:
+        endpoint: !!js "process.env.DSH_RESEARCH_URL || 'http://127.0.0.1:8098'"
+        operatorToken: !!js "process.env.DSH_RESEARCH_OPERATOR_TOKEN"

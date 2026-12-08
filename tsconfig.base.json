@@ -478,6 +478,8 @@
       "@deepseek-ai/dsh-experimental-client-ui-forge": ["./packages/experimental/client-ui-forge/src/index.ts"],
       "@deepseek-ai/dsh-experimental-client-ui-forge/types": ["./packages/experimental/client-ui-forge/src/types.ts"],
       "@deepseek-ai/dsh-experimental-client-ui-forge/client": ["./packages/experimental/client-ui-forge/src/client/index.ts"],
+      "@deepseek-ai/dsh-research-dashboard": ["./packages/experimental/research-dashboard/src/index.ts"],
+      "@deepseek-ai/dsh-research-dashboard/client": ["./packages/experimental/research-dashboard/src/client/index.tsx"],
       "@deepseek-ai/dsh-experimental-webworker-runtime": ["./packages/experimental/webworker-runtime/src"],
       "@deepseek-ai/dsh-experimental-webworker-packer": ["./packages/experimental/webworker-packer/src"],
       "@deepseek-ai/dsh-experimental-inspector": ["./packages/experimental/inspector/src"],
