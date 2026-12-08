@@ -46,7 +46,8 @@ async function fingerprint(directory: string): Promise<Record<string, string>> {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, item.name)
     if (item.isDirectory()) Object.assign(values, await fingerprint(path))
-    else values[path] = createHash('sha256').update(await readFile(path)).digest('hex')
+    // SQLite owns transient reader-lock bookkeeping in the shared-memory sibling.
+    else if (!path.endsWith('-shm')) values[path] = createHash('sha256').update(await readFile(path)).digest('hex')
   }
   return values
 }
@@ -87,7 +88,7 @@ afterEach(async () => {
 })
 
 describe('read-only host inspection', () => {
-  it('discovers four CLI stores, reads visible context, and preserves every source byte', async () => {
+  it('discovers four CLI stores and reads context without changing transcripts, database, or WAL data', async () => {
     const before = await fingerprint(root)
     const messages = await inspect({ operation: 'snapshot' })
     const tools = messages.filter(item => item.kind === 'tool')

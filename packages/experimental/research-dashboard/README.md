@@ -11,7 +11,7 @@ The dashboard displays external research tasks and the current account's Codex, 
 
 ## Use this package
 
-Start the [research state service](../../../services/research-state/README.md). Set its address and operator token in the DSH Host environment. The Host needs Python 3.11 or newer and OpenSSH for remote connections. Build DSH and launch Web with the research overlay.
+Start the [research state service](../../../services/research-state/README.md). Set its address and operator token in the DSH Host environment. The Host needs Python 3 and OpenSSH for remote connections. Build DSH and launch Web with the research overlay.
 
 ```sh
 export DSH_RESEARCH_URL=http://127.0.0.1:8098
@@ -31,7 +31,7 @@ The DSH Host Connection authenticates `/api/host-cli`. Responses use `Cache-Cont
 
 `GET ?host=<id>&scan=<scan>&tool=<tool>&session=<key>` reads a bounded context page. The returned `before` cursor requests an earlier page. Source paths come exclusively from the Host's last successful CLI collection, so a failed refresh or expired scan does not invalidate its known session keys. `POST` saves a validated SSH connection, and `POST ?host=<id>&op=forget` forgets it and cancels its pending collection. Mutations require a same-origin request. Responses expose public connection fields. The private collector uses JSON lines over local pipes or SSH, with the same observation and detail types for every host.
 
-The collector bounds each CLI to 30 recent sessions and discovery to 4,000 filesystem entries. Context pages are capped at 192 KiB and individual text fields are clipped. Active SQLite WAL data is reconstructed in bounded memory with frame checksum and commit validation. Both the database and WAL have a 64 MiB read limit. Source databases, WAL files, and shared-memory files retain their bytes. Collection state stays in memory, and original transcripts remain on the inspected account.
+The collector bounds each CLI to 30 recent sessions and discovery to 4,000 filesystem entries. Context pages are capped at 192 KiB and individual text fields are clipped. SQLite uses a native read-only connection with `query_only`, a short lock timeout, and a query deadline. Database and WAL contents remain unchanged. SQLite may update its shared-memory reader-lock state. A WAL without an existing shared-memory sibling reports unavailable rather than creating one. Collection state stays in memory, and original transcripts remain on the inspected account.
 
 Host configuration accepts `hostCliDirectory`, `hostCliPython`, `hostCliTimeoutMs`, and `hostCliRefreshMs`. Defaults are the private state directory above, `python3`, 20 seconds per collection, and 15 seconds between refreshes. The refresh interval accepts 5–300 seconds. CLI roots respect `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and `XDG_DATA_HOME`. `DSH_HOST_CLI_HOME` selects the observed home in a read-only container mount.
 
@@ -41,4 +41,4 @@ The panel contributes no tools, prompts, or tokens to model requests.
 
 ## Known Limitations and Deferred Work
 
-AGY plaintext trajectory logs are readable when present. Versions that retain only private protobuf records expose metadata and an explicit context limitation. CLI context is the recorded history available from that tool. Complete per-request model inputs require tool support. Approvals and active generation remain unknown without native evidence. Windows process discovery, older binary session formats, and databases exceeding the WAL read budget are deferred. Artifact previews require an accessible file in a state-service store.
+AGY plaintext trajectory logs are readable when present. Versions that retain only private protobuf records expose metadata and an explicit context limitation. CLI context is the recorded history available from that tool. Complete per-request model inputs require tool support. Approvals and active generation remain unknown without native evidence. Windows process discovery and older binary session formats are deferred. Artifact previews require an accessible file in a state-service store.

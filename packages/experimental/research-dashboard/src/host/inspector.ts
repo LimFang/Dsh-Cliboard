@@ -11,7 +11,6 @@ import pathlib
 import re
 import socket
 import sqlite3
-import struct
 import subprocess
 import sys
 import time
@@ -23,7 +22,6 @@ LIMIT = 30
 FILE_LIMIT = 4000
 PAGE_BYTES = 192 * 1024
 LINE_BYTES = 48 * 1024
-DATABASE_BYTES = 64 * 1024 * 1024
 
 
 def now():
@@ -216,85 +214,12 @@ def session(identifier, title, cwd, modified, source, format_name):
     return {'key': key, 'id': str(identifier), 'title': redact(str(title))[:240], 'cwd': cwd, 'updatedAt': datetime.datetime.fromtimestamp(modified, datetime.timezone.utc).isoformat(), 'source': str(source), 'format': format_name, 'activity': 'unknown'}
 
 
-def bounded_bytes(path):
-    with inside(path).open('rb') as stream:
-        if os.fstat(stream.fileno()).st_size > DATABASE_BYTES:
-            raise ValueError('database_read_limit_64_mib')
-        return stream.read(DATABASE_BYTES + 1)
-
-
-def wal_checksum(data, endian, state=(0, 0)):
-    first, second = state
-    values = struct.unpack(endian + str(len(data) // 4) + 'I', data)
-    for index in range(0, len(values), 2):
-        first = (first + values[index] + second) & 0xffffffff
-        second = (second + values[index + 1] + first) & 0xffffffff
-    return first, second
-
-
-def committed_database(path, wal_path):
-    # Reconstruct the last committed WAL snapshot in bounded memory. Source DB,
-    # WAL and SHM are never opened by SQLite, avoiding shared-memory read marks.
-    # Frame checksums and commit markers follow sqlite.org/fileformat2.html#walformat.
-    main = bounded_bytes(path)
-    wal = bounded_bytes(wal_path)
-    if len(wal) < 32:
-        raise ValueError('database_wal_incomplete_retry')
-    magic, version, page_size = struct.unpack('>III', wal[:12])
-    if magic not in (0x377f0682, 0x377f0683) or version != 3007000 or page_size < 512 or page_size > 65536 or page_size & (page_size - 1):
-        raise ValueError('unsupported_wal_header')
-    endian = '<' if magic == 0x377f0682 else '>'
-    checksum = wal_checksum(wal[:24], endian)
-    if checksum != struct.unpack('>II', wal[24:32]):
-        raise ValueError('database_wal_checksum_retry')
-    frames = []
-    committed = 0
-    database_pages = 0
-    for offset in range(32, len(wal) - page_size - 23, page_size + 24):
-        header = wal[offset:offset + 24]
-        page, size = struct.unpack('>II', header[:8])
-        data = wal[offset + 24:offset + 24 + page_size]
-        if header[8:16] != wal[16:24] or page == 0:
-            break
-        checksum = wal_checksum(data, endian, wal_checksum(header[:8], endian, checksum))
-        if checksum != struct.unpack('>II', header[16:24]):
-            break
-        frames.append((page, data))
-        if size:
-            committed = len(frames)
-            database_pages = size
-    with wal_path.open('rb') as stream:
-        current_header = stream.read(32)
-    if current_header != wal[:32] or bounded_bytes(path) != main:
-        raise ValueError('database_changed_during_read_retry')
-    if not committed:
-        raise ValueError('database_wal_no_committed_snapshot')
-    size = database_pages * page_size
-    if size > DATABASE_BYTES:
-        raise ValueError('database_read_limit_64_mib')
-    image = bytearray(main[:size])
-    image.extend(b'\0' * (size - len(image)))
-    for page, data in frames[:committed]:
-        if page <= database_pages:
-            image[(page - 1) * page_size:page * page_size] = data
-    image[18:20] = b'\x01\x01'
-    return bytes(image)
-
-
 def open_database(path):
     path = inside(path)
     wal_path = pathlib.Path(str(path) + '-wal')
-    if wal_path.exists() and wal_path.stat().st_size:
-        database = sqlite3.connect(':memory:')
-        try:
-            database.deserialize(committed_database(path, wal_path))
-        except Exception:
-            database.close()
-            raise
-    else:
-        if pathlib.Path(str(path) + '-journal').exists():
-            raise ValueError('database_transaction_in_progress_retry')
-        database = sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True, timeout=0.2)
+    if wal_path.exists() and not pathlib.Path(str(path) + '-shm').exists():
+        raise ValueError('readonly_wal_requires_existing_shared_memory')
+    database = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.2)
     database.row_factory = sqlite3.Row
     database.execute('PRAGMA query_only=ON')
     database.execute('PRAGMA trusted_schema=OFF')

@@ -23,7 +23,7 @@ RUN apt-get update \
     && install -d -o node -g node /dsh-home
 WORKDIR /app
 COPY --from=build /app /app
-ENV DSH_HOME=/dsh-home DSH_TELEMETRY_DISABLED=1
+ENV DSH_HOME=/dsh-home DSH_DOCUMENTS_DIR=/dsh-home/documents DSH_TELEMETRY_DISABLED=1
 USER node
 ENTRYPOINT ["node", "--import", "tsx/esm", "apps/cli/src/bin.ts", "web", "--patch", "packages/experimental/research-dashboard/cordis.source.patch.yml"]
 CMD ["--no-open", "--host", "127.0.0.1", "--port", "13080"]
