@@ -4,6 +4,8 @@ The service stores coding-agent task definitions, attempts, and artifact referen
 
 ## Start the service
 
+For a server running both DSH Web and the state API, use the [versioned image deployment](../../deploy/research/README.md).
+
 Run from this directory. Use distinct random values for the operator and each project. For a local test without containers, run `node main.mjs` with Node 24.22.3 or newer, `DSH_RESEARCH_DATABASE` set to the database path and `DSH_RESEARCH_ARTIFACT_STORES` set to a JSON map from store ID to absolute directory.
 
 ```sh

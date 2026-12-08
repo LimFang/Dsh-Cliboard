@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+FROM node:24.22.3-bookworm AS build
+ARG SOURCE_COMMIT
+WORKDIR /app
+COPY . .
+RUN npm install --global pnpm@11.28.5
+RUN --mount=type=cache,target=/pnpm-store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir /pnpm-store
+RUN DSH_CLIENT_COMMIT_HASH="$SOURCE_COMMIT" DSH_GATE_CONCURRENCY=1 pnpm run build:artifacts
+
+FROM node:24.22.3-bookworm-slim
+ARG SOURCE_COMMIT
+LABEL org.opencontainers.image.revision=$SOURCE_COMMIT
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates git \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o node -g node /dsh-home
+WORKDIR /app
+COPY --from=build /app /app
+ENV DSH_HOME=/dsh-home DSH_TELEMETRY_DISABLED=1
+USER node
+ENTRYPOINT ["node", "--import", "tsx/esm", "apps/cli/src/bin.ts", "web", "--patch", "packages/experimental/research-dashboard/cordis.source.patch.yml"]
+CMD ["--no-open", "--host", "127.0.0.1", "--port", "13080"]

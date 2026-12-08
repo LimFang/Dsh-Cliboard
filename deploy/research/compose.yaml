@@ -1,0 +1,46 @@
+name: dsh-research
+services:
+  state:
+    image: ${DSH_RESEARCH_STATE_IMAGE:?Set the state image from release.env}
+    ports:
+      - "127.0.0.1:${DSH_RESEARCH_HOST_PORT:-18098}:8098"
+    environment:
+      DSH_RESEARCH_OPERATOR_TOKEN: ${DSH_RESEARCH_OPERATOR_TOKEN:?Set an operator token}
+      DSH_RESEARCH_WORKER_TOKENS: ${DSH_RESEARCH_WORKER_TOKENS:-}
+      DSH_RESEARCH_ARTIFACT_STORES: '{"runs":"/artifacts"}'
+    volumes:
+      - state:/state
+      - type: bind
+        source: ${DSH_RESEARCH_ARTIFACT_ROOT:?Set an existing artifact directory}
+        target: /artifacts
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8098/healthz').then(r => { process.exitCode = r.ok ? 0 : 1 }, () => { process.exitCode = 1 })"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+    stop_grace_period: 35s
+  web:
+    image: ${DSH_RESEARCH_WEB_IMAGE:?Set the web image from release.env}
+    network_mode: host
+    command: ["--no-open", "--host", "127.0.0.1", "--port", "${DSH_RESEARCH_WEB_PORT:-13080}"]
+    environment:
+      DSH_RESEARCH_URL: http://127.0.0.1:${DSH_RESEARCH_HOST_PORT:-18098}
+      DSH_RESEARCH_OPERATOR_TOKEN: ${DSH_RESEARCH_OPERATOR_TOKEN:?Set an operator token}
+    volumes:
+      - web-home:/dsh-home
+    depends_on:
+      state:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:${DSH_RESEARCH_WEB_PORT:-13080}/api/research-state').then(r => { process.exitCode = r.status === 401 ? 0 : 1 }, () => { process.exitCode = 1 })"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  state:
+  web-home:

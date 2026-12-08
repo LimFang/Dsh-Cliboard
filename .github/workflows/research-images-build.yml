@@ -1,0 +1,91 @@
+name: Build and verify DSH Research images
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: Publish both tested images and attach their deployment files to the release
+        required: true
+        type: boolean
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DSH_RESEARCH_STATE_IMAGE: dsh-research-state:${{ github.sha }}
+      DSH_RESEARCH_WEB_IMAGE: dsh-research-web:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24.22.3'
+
+      - name: Test task state and runner reports
+        run: node --test services/research-state/tests/*.test.mjs
+
+      - name: Build both release images
+        run: |
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$DSH_RESEARCH_STATE_IMAGE" services/research-state
+          docker build --platform linux/amd64 \
+            --file deploy/research/Dockerfile.web \
+            --build-arg SOURCE_COMMIT="$GITHUB_SHA" \
+            --tag "$DSH_RESEARCH_WEB_IMAGE" .
+
+      - name: Install Chromium for the image smoke test
+        run: |
+          browser_root="$RUNNER_TEMP/research-browser"
+          npm install --prefix "$browser_root" --no-save --no-package-lock playwright@1.61.1
+          "$browser_root/node_modules/.bin/playwright" install --with-deps chromium
+          printf 'DSH_RESEARCH_TEST_BROWSER_ROOT=%s\n' "$browser_root" >> "$GITHUB_ENV"
+
+      - name: Test the built images through Compose
+        run: node deploy/research/test-images.mjs
+
+      - name: Push the tested images and record their digests
+        if: inputs.publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^dsh-research-v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          release_dir="$RUNNER_TEMP/dsh-research-release"
+          mkdir -p "$release_dir"
+          cp deploy/research/{compose.yaml,runtime.env.example,README.md} "$release_dir/"
+
+          publish_image() {
+            local name="$1" image="$2" key="$3"
+            local repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${name}"
+            local reference="${repository}:${GITHUB_REF_NAME}"
+            local digest
+            docker tag "$image" "$reference"
+            docker push "$reference"
+            digest=$(docker buildx imagetools inspect "$reference" --format '{{json .Manifest}}' |
+              jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))')
+            printf '%s=%s@%s\n' "$key" "$repository" "$digest" >> "$release_dir/release.env"
+          }
+
+          printf '# Source commit %s\n' "$GITHUB_SHA" > "$release_dir/release.env"
+          publish_image dsh-research-state "$DSH_RESEARCH_STATE_IMAGE" DSH_RESEARCH_STATE_IMAGE
+          publish_image dsh-research-web "$DSH_RESEARCH_WEB_IMAGE" DSH_RESEARCH_WEB_IMAGE
+          cat "$release_dir/release.env" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attach deployment files to the release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          release_dir="$RUNNER_TEMP/dsh-research-release"
+          bundle="$RUNNER_TEMP/dsh-research-deploy-${GITHUB_REF_NAME}.tar.gz"
+          tar -C "$release_dir" -czf "$bundle" .
+          gh release create "$GITHUB_REF_NAME" "$bundle" --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --latest=false \
+            --notes "Source commit ${GITHUB_SHA}. The deployment archive pins both tested image digests."

@@ -1,0 +1,27 @@
+name: DSH Research Images
+
+on:
+  push:
+    branches: [feat/research-dashboard]
+    tags: ['dsh-research-v*']
+  pull_request:
+    branches: [feat/research-dashboard]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref_type != 'tag'
+    uses: ./.github/workflows/research-images-build.yml
+    with:
+      publish: false
+
+  release:
+    if: github.ref_type == 'tag' && github.repository == 'LimFang/deepseek-harness'
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/research-images-build.yml
+    with:
+      publish: true
