@@ -114,7 +114,7 @@ export async function verifyResearchWeb(login, playwrightRoot) {
     await capture('cli-dialogue-wide')
     await page.setViewportSize({ width: 390, height: 844 })
     await page.emulateMedia({ colorScheme: 'dark' })
-    await page.getByRole('button', { name: 'Open sidebar', exact: true }).waitFor()
+    await page.locator('[data-sidebar-opener]').waitFor()
     const mobileRailToggle = page.getByRole('button', { name: 'Switch sessions', exact: true })
     await mobileRailToggle.click()
     await page.getByRole('navigation', { name: 'Switch sessions', exact: true })
