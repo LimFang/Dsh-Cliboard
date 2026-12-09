@@ -1,83 +1,23 @@
-# DeepSeek Harness
+# Dsh-Cliboard
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+Dsh-Cliboard is a self-hosted web dashboard for monitoring Codex, OpenCode, AGY, and Claude Code. It uses [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to show recorded CLI sessions from the current account and saved SSH hosts in one place.
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+## CLI sessions
 
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+- See active sessions first, with a red activity indicator when work or approval is detected.
+- Open a session to see the latest five turns as Markdown, including tables and code blocks. Expand the technical trace to inspect recorded tool calls and results.
+- Pin multiple sessions to keep their transcripts visible and auto-refreshing. The layout switches between one and two columns as space permits. Pinning is available on `main` after the v0.1.1 release.
 
-## Developer preview
+The dashboard reads existing CLI records. Some AGY versions store transcripts in a private format and expose session metadata only.
 
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+## Deploy
 
-Review the [safety notice](SAFETY.md) before running the project.
+Use Docker Engine and Compose on a Linux x86-64 server. Download the deployment archive from [GitHub Releases](https://github.com/LimFang/Dsh-Cliboard/releases), then follow the [deployment guide](https://github.com/LimFang/Dsh-Cliboard/blob/main/deploy/research/README.md) to configure and start it. The archive pins the tested Web and state images by digest.
 
-## Research Dashboard
-
-The experimental Research Dashboard brings research tasks and CLI sessions into the DSH Web UI. It collects recorded Codex, OpenCode, AGY, and Claude Code sessions from the current account and configured SSH hosts. Active sessions appear first, and session detail opens with the latest five user and model turns. Technical records are available on demand.
-
-The fork's [research releases](https://github.com/LimFang/deepseek-harness/releases) provide Docker images pinned by digest and a Compose deployment bundle. The deployment guide covers SSH forwarding, read-only host inspection, and persistent state. [Deployment guide](https://github.com/LimFang/deepseek-harness/blob/feat/research-dashboard/deploy/research/README.md) · [Dashboard reference](https://github.com/LimFang/deepseek-harness/blob/feat/research-dashboard/packages/experimental/research-dashboard/README.md)
-
-## Run
-
-### Run from `npm`
-
-Install `Node.js`, then run:
-
-```sh
-npx @deepseek-ai/dsh web
-```
-
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
-
-### Run from source
-
-To run from a repository checkout:
-
-```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
-pnpm install
-pnpm run build
-pnpm dsh web
-```
-
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
-
-## Community and support
-
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Development
-
-Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
-
-`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
-
-For agents, follow [AGENTS.md](AGENTS.md).
-
-## Citation
-
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
+Connect over SSH forwarding and open the DSH login URL with the forwarded port. Under **CLI sessions**, select **Add SSH host** to monitor another account. Remote inspection uses an SSH password or key and requires Python 3 on the remote host.
 
 ## License
 
-[MIT](LICENSE)
-
-Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
