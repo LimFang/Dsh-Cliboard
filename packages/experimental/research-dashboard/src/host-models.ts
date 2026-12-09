@@ -4,6 +4,8 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 
 /** Supported version-one CLI adapters. */
 export const CLI_TOOLS = ['codex', 'opencode', 'agy', 'claude'] as const
+/** Maximum UTF-16 length of a locally edited session title. */
+export const CLI_SESSION_TITLE_LIMIT = 108
 /** Native CLI identifier. */
 export type CliTool = typeof CLI_TOOLS[number]
 /** Saved host connection identity. */
@@ -54,7 +56,10 @@ export interface CliSession {
   updatedAt: string
   source: string
   format: string
-  activity: 'unknown'
+  /** Running requires a native activity marker and observed CLI liveness. */
+  activity: 'unknown' | 'running' | 'reviewing'
+  /** Present for an internal Guardian review, including records with no saved parent ID. */
+  reviewParentId?: CliSessionId | null | undefined
 }
 
 /** Process visibility and account identity for one observation. */

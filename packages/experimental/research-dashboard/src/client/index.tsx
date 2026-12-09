@@ -40,7 +40,7 @@ export function apply(ctx: Context): void {
       name: 'main', key: HOST_PANEL, locale: NS,
       inject: () => ({
         getHostState: hosts.getSnapshot, subscribeHostState: hosts.subscribe,
-        refresh: hosts.refresh, add: hosts.add, remove: hosts.remove,
+        refresh: hosts.refresh, add: hosts.add, remove: hosts.remove, rename: hosts.rename,
       }),
     }, HostPage))
     yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

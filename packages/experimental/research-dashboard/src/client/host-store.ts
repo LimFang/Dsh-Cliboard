@@ -18,10 +18,11 @@ export interface HostView {
   error?: string | undefined
 }
 
-/** Public host list and browser-lifetime observations. */
+/** Public host list, refresh cadence and browser-lifetime observations. */
 export interface HostState {
   hosts: HostConnection[]
   views: Partial<Record<HostId, HostView>>
+  refreshIntervalMs?: number
   error?: string
 }
 
@@ -49,6 +50,7 @@ export class HostStore {
   private readonly listeners = new Set<() => void>()
   private readonly lifetime = new AbortController()
   private readonly refreshing = new Set<HostId>()
+  private titleRevision = 0
   private timer: ReturnType<typeof setInterval> | undefined
 
   /** Read the current immutable browser snapshot. */
@@ -78,7 +80,7 @@ export class HostStore {
   private async loadHosts(): Promise<void> {
     try {
       const { hosts, refreshIntervalMs } = await hostRequest<{ hosts: HostConnection[]; refreshIntervalMs: number }>(new URLSearchParams({ op: 'hosts' }), this.lifetime.signal)
-      this.update({ hosts, views: this.state.views })
+      this.update({ ...this.state, hosts, refreshIntervalMs })
       await Promise.all(hosts.map(host => this.refresh(host.id)))
       if (!this.lifetime.signal.aborted) this.timer = setInterval(() => {
         for (const host of this.state.hosts) {
@@ -107,7 +109,12 @@ export class HostStore {
       await Promise.all(CLI_TOOLS.map(async (tool) => {
         try {
           const query = new URLSearchParams({ host: id, scan: observation.scan, tool })
-          const value = await hostRequest<CliSnapshot>(query, this.lifetime.signal)
+          let revision: number
+          let value: CliSnapshot
+          do {
+            revision = this.titleRevision
+            value = await hostRequest<CliSnapshot>(query, this.lifetime.signal)
+          } while (revision !== this.titleRevision)
           if (value.error) throw new Error(value.error)
           this.updateHost(id, view => ({ ...view, tools: { ...view.tools, [tool]: { value, loading: false } } }))
         } catch (error) {
@@ -142,7 +149,30 @@ export class HostStore {
    */
   readonly remove = async (id: HostId): Promise<void> => {
     const { hosts } = await hostRequest<{ hosts: HostConnection[] }>(new URLSearchParams({ host: id, op: 'forget' }), this.lifetime.signal, { method: 'POST' })
-    this.update({ hosts, views: Object.fromEntries(Object.entries(this.state.views).filter(([key]) => key !== id)) })
+    this.update({ ...this.state, hosts, views: Object.fromEntries(Object.entries(this.state.views).filter(([key]) => key !== id)) })
+  }
+
+  /**
+   * Save a panel title and update the matching visible session.
+   * @param selection - Session to rename.
+   * @param title - New panel title.
+   * @returns The normalized title saved on the Host.
+   */
+  readonly rename = async (selection: SessionSelection, title: string): Promise<string> => {
+    const { host, tool, key } = selection
+    const saved = await hostRequest<{ title: string }>(
+      new URLSearchParams({ op: 'rename-session', host, tool, session: key }), this.lifetime.signal,
+      { method: 'POST', body: JSON.stringify(title) },
+    )
+    this.titleRevision += 1
+    this.updateHost(host, view => {
+      const current = view.tools[tool]
+      if (!current?.value) return view
+      const sessions = current.value.sessions.map(session =>
+        session.key === key ? { ...session, title: saved.title } : session)
+      return { ...view, tools: { ...view.tools, [tool]: { ...current, value: { ...current.value, sessions } } } }
+    })
+    return saved.title
   }
 
   /** Cancel fetches and prevent callbacks after plugin disposal. */

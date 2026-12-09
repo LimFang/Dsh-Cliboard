@@ -1,6 +1,9 @@
 - id: workspace-controller
   config:
     documentsDirectory: !!js "process.env.DSH_DOCUMENTS_DIR"
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false
 - insert:
     - id: research-dashboard
       name: './src/index.ts'

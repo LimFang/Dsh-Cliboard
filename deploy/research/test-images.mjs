@@ -7,7 +7,7 @@ import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
-  launchUrl, redactLaunchTokens, seedSmokeTask, stateClient, testOverlay,
+  launchUrl, redactLaunchTokens, seedSmokeTask, stateClient,
   verifyPersistedSmokeTask, verifyResearchWeb, writeSmokeArtifacts,
 } from '../../services/research-state/tests/web-fixture.mjs'
 import { writeCliFixtures } from '../../services/research-state/tests/host-fixture.mjs'
@@ -16,7 +16,6 @@ const run = promisify(execFile)
 const here = fileURLToPath(new URL('.', import.meta.url))
 const temp = await mkdtemp(join(tmpdir(), 'dsh-image-smoke-'))
 const overlay = join(temp, 'compose.smoke.yaml')
-const patch = join(temp, 'test.patch.yml')
 const project = `dsh-image-smoke-${randomUUID()}`
 const operatorToken = `smoke-${randomUUID()}`
 const statePort = process.env.DSH_RESEARCH_TEST_STATE_PORT ?? '28098'
@@ -28,7 +27,6 @@ const env = {
   DSH_RESEARCH_ARTIFACT_ROOT: temp,
   DSH_RESEARCH_HOST_PORT: statePort,
   DSH_RESEARCH_WEB_PORT: webPort,
-  DSH_RESEARCH_TEST_PATCH: patch,
 }
 const compose = (...args) => run('docker', [
   'compose', '-p', project, '-f', join(here, 'compose.yaml'), '-f', overlay, ...args,
@@ -39,10 +37,8 @@ let composeAttempted = false
 try {
   await chmod(temp, 0o755)
   await writeSmokeArtifacts(temp)
-  await writeCliFixtures(join(temp, 'cli-home'))
+  await writeCliFixtures(join(temp, 'cli-home'), { guardian: true })
   for (const name of ['check.log', 'config.json']) await chmod(join(temp, name), 0o644)
-  await writeFile(patch, testOverlay)
-  await chmod(patch, 0o644)
   await writeFile(overlay, [
     'services:',
     '  web:',
@@ -55,10 +51,6 @@ try {
     '      - type: bind',
     `        source: ${join(temp, 'cli-home')}`,
     '        target: /cli-home',
-    '        read_only: true',
-    '      - type: bind',
-    '        source: ${DSH_RESEARCH_TEST_PATCH}',
-    '        target: /dsh-home/cordis.patch.yml',
     '        read_only: true',
     '',
   ].join('\n'))

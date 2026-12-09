@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { isIP } from 'node:net'
 import type { CliDetail, CliSessionKey, CliSnapshot, CliTool, HostConnection, HostId, HostInfo, ScanId, SshHostInput } from '../host-models.ts'
-import { CLI_TOOLS } from '../host-models.ts'
+import { CLI_SESSION_TITLE_LIMIT, CLI_TOOLS } from '../host-models.ts'
 import { INSPECTOR_SCRIPT } from './inspector.ts'
 import { collectorMessage, type CollectorMessage } from './messages.ts'
 
@@ -59,6 +59,15 @@ function parseInput(value: unknown): SshHostInput {
   }
   throw new Error('Provide an SSH password or private key')
 }
+
+async function writePrivateFile(file: string, content: string): Promise<void> {
+  const temporary = `${file}.${randomUUID()}`
+  try {
+    await writeFile(temporary, content, { mode: 0o600, flag: 'wx' })
+    await rename(temporary, file)
+  } finally { await rm(temporary, { force: true }) }
+}
+
 
 /** A Host-owned collector. All source data stays on the inspected account. */
 export class HostCliService {
@@ -121,6 +130,7 @@ export class HostCliService {
       for (const [id, scan] of this.scans) if (scan.hostId === hostId) this.scans.delete(id)
       return jsonResponse({ hosts: this.publicHosts() })
     }
+    if (request.method === 'POST' && query.get('op') === 'rename-session') return this.renameSession(request, hostId, query)
     if (request.method === 'POST') {
       const body = await request.text()
       if (Buffer.byteLength(body) > 48 * 1024) return jsonResponse({ error: 'SSH connection is too large' }, 413)
@@ -129,12 +139,7 @@ export class HostCliService {
       catch (error) { return jsonResponse({ error: error instanceof Error ? error.message : 'Invalid SSH connection' }, 400) }
       const id = randomUUID() as HostId
       const host: SavedHost = { ...input, id, version: 1 }
-      const file = join(this.config.directory, `${id}.json`)
-      const temporary = `${file}.${randomUUID()}`
-      try {
-        await writeFile(temporary, JSON.stringify(host), { mode: 0o600, flag: 'wx' })
-        await rename(temporary, file)
-      } finally { await rm(temporary, { force: true }) }
+      await writePrivateFile(join(this.config.directory, `${id}.json`), JSON.stringify(host))
       this.connections.set(id, host)
       return jsonResponse({ hosts: this.publicHosts(), id })
     }
@@ -149,7 +154,7 @@ export class HostCliService {
         const oldest = this.scans.keys().next().value
         if (oldest !== undefined) this.scans.delete(oldest)
       }
-      void this.track(this.run(hostId, { operation: 'snapshot' }, (message) => {
+      void this.track(this.run(hostId, { operation: 'snapshot', activityWindowMs: this.config.refreshIntervalMs * 4 }, (message) => {
         if (message.kind === 'host') scan.host.resolve(message.host)
         if (message.kind === 'tool') {
           if (message.tool !== message.snapshot.tool) throw new Error('Collector returned an inconsistent CLI identifier')
@@ -176,19 +181,59 @@ export class HostCliService {
     if (!sessionId) {
       const scan = this.scans.get(query.get('scan') as ScanId)
       if (!scan || scan.hostId !== hostId) return jsonResponse({ error: 'Observation expired. Refresh the host.' }, 410)
-      return jsonResponse(await scan.tools[tool].promise)
+      const snapshot = await scan.tools[tool].promise
+      const sessions = await Promise.all(snapshot.sessions.map(async session => {
+        const title = await this.readSessionTitle(hostId, tool, session.key)
+        return title === undefined ? session : { ...session, title }
+      }))
+      return jsonResponse({ ...snapshot, sessions })
     }
     const session = this.collections.get(hostId)?.[tool]?.sessions.find(item => item.key === sessionId)
     if (!session) return jsonResponse({ error: 'Unknown session' }, 404)
     const before = query.get('before')
-    if (before !== null && !/^\d{1,19}$/.test(before)) return jsonResponse({ error: 'Invalid detail cursor' }, 400)
+    const cursor = session.format === 'opencode-sqlite-v2' ? /^\d{1,19}:(?:-1|\d{1,19})$/ : /^\d{1,19}$/
+    if (before !== null && !cursor.test(before)) return jsonResponse({ error: 'Invalid detail cursor' }, 400)
     let detail: CliDetail | undefined
-    const input = { operation: 'detail', id: session.id, source: session.source, format: session.format, before }
+    const input = { operation: 'detail', id: session.id, source: session.source, format: session.format, before, dialogue: query.get('view') === 'dialogue' }
     await this.track(this.run(hostId, input, (message) => {
       if (message.kind === 'detail') detail = message.detail
     }, request.signal))
     return detail ? jsonResponse(detail) : jsonResponse({ error: 'Context unavailable' }, 502)
   }
+
+  private sessionTitlePath(hostId: HostId, tool: CliTool, key: CliSessionKey): string {
+    return join(this.config.directory, 'session-titles', `${hostId}-${tool}-${key}.txt`)
+  }
+
+  private async readSessionTitle(hostId: HostId, tool: CliTool, key: CliSessionKey): Promise<string | undefined> {
+    try {
+      return await readFile(this.sessionTitlePath(hostId, tool, key), 'utf8')
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return undefined
+      throw error
+    }
+  }
+
+  private async renameSession(request: Request, hostId: HostId, query: URLSearchParams): Promise<Response> {
+    const tool = query.get('tool') as CliTool
+    if (!CLI_TOOLS.includes(tool)) return jsonResponse({ error: 'Unknown CLI' }, 400)
+    const session = this.collections.get(hostId)?.[tool]?.sessions.find(item => item.key === query.get('session'))
+    if (!session) return jsonResponse({ error: 'Unknown session' }, 404)
+    const body = await request.text()
+    if (Buffer.byteLength(body) > 1024) return jsonResponse({ error: 'Session title is too large' }, 413)
+    let value: unknown
+    try { value = JSON.parse(body) }
+    catch (error) {
+      if (error instanceof SyntaxError) return jsonResponse({ error: 'Invalid session title JSON' }, 400)
+      throw error
+    }
+    const title = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
+    if (!title || title.length > CLI_SESSION_TITLE_LIMIT) return jsonResponse({ error: 'Invalid session title' }, 400)
+    await mkdir(join(this.config.directory, 'session-titles'), { recursive: true, mode: 0o700 })
+    await writePrivateFile(this.sessionTitlePath(hostId, tool, session.key), title)
+    return jsonResponse({ title })
+  }
+
 
   private track<T>(operation: Promise<T>): Promise<T> {
     this.operations.add(operation)

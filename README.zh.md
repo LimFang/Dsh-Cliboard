@@ -14,6 +14,14 @@ DeepSeek Harness 处于 _开发者预览_ 阶段，正在快速迭代。**未来
 
 运行本项目前，请阅读[安全说明](SAFETY.zh.md)。
 
+<a id="research-dashboard"></a>
+
+## 研究仪表盘
+
+实验性的研究仪表盘在 DSH 网页中集中展示研究任务与 CLI 会话。它采集当前账户及已配置 SSH 主机上留存的 Codex、OpenCode、AGY 和 Claude Code 会话。活跃会话置顶，详情默认展示最近五轮用户输入与模型回复。技术记录可按需展开。
+
+此分支的[研究版本发布页](https://github.com/LimFang/deepseek-harness/releases)提供按摘要固定的 Docker 镜像及 Compose 部署包。部署指南涵盖 SSH 转发、宿主机只读采集和状态持久化。[部署指南](deploy/research/README.md) · [仪表盘参考](packages/experimental/research-dashboard/README.md)
+
 <a id="run"></a>
 
 ## 运行

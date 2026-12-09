@@ -41,6 +41,17 @@ async function inspect(input: Record<string, unknown>): Promise<CollectorMessage
   return Buffer.concat(stdout).toString().trim().split('\n').map(line => collectorMessage.parse(JSON.parse(line)))
 }
 
+async function fixturePython(): Promise<string> {
+  const python = join(root, 'python-with-fixtures')
+  const environment = {
+    HOME: root, DSH_HOST_CLI_HOME: root, CODEX_HOME: join(root, '.codex'),
+    CLAUDE_CONFIG_DIR: join(root, '.claude'), XDG_DATA_HOME: join(root, '.local/share'),
+  }
+  await writeFile(python, '#!/usr/bin/env python3\nimport os, sys\nos.environ.update(' + JSON.stringify(environment) +
+    ')\nos.execvp("python3", ["python3"] + sys.argv[1:])\n', { mode: 0o700 })
+  return python
+}
+
 async function fingerprint(directory: string): Promise<Record<string, string>> {
   const values: Record<string, string> = {}
   for (const item of await readdir(directory, { withFileTypes: true })) {
@@ -111,8 +122,124 @@ describe('read-only host inspection', () => {
     const messages = await inspect({ operation: 'snapshot' })
     const opencode = messages.find(item => item.kind === 'tool' && item.tool === 'opencode')
     const codex = messages.find(item => item.kind === 'tool' && item.tool === 'codex')
-    expect(opencode?.kind === 'tool' && opencode.snapshot.warnings.length).toBe(1)
+    expect(opencode?.kind === 'tool' && opencode.snapshot.warnings).toEqual(['unsupported_opencode_schema'])
+    expect(opencode?.kind === 'tool' && opencode.snapshot.error).toBeNull()
     expect(codex?.kind === 'tool' && codex.snapshot.sessions.length).toBe(1)
+  })
+
+  it('reads five recent user-led turns across large technical records and pages older dialogue', async () => {
+    const path = '.codex/sessions/2026/12/08/rollout-test.jsonl'
+    const message = (role: string, text: string) => ({ type: 'response_item', payload: {
+      type: 'message', role, content: [{ text }],
+    } })
+    const turns = Array.from({ length: 7 }, (_, index) => [
+      message('user', `Human input ${index + 1}`),
+      { type: 'response_item', payload: { type: 'function_call_output', output: 'tool evidence '.repeat(3300) } },
+      message('assistant', `Model reply ${index + 1}`),
+      message('user', '<environment_context>collector metadata</environment_context>'),
+    ]).flat()
+    await write(path, [{ type: 'session_meta', payload: { id: codexId, cwd: '/work/repo' } }, ...turns])
+    const input = { operation: 'detail', source: join(root, path), id: codexId, format: 'codex-jsonl', dialogue: true }
+    const [latest] = await inspect(input)
+    if (latest?.kind !== 'detail') throw new Error('Expected dialogue')
+    expect(latest.detail.entries.filter(item => item.kind === 'user').map(item => item.text))
+      .toEqual(['Human input 3', 'Human input 4', 'Human input 5', 'Human input 6', 'Human input 7'])
+    expect(latest.detail.entries.at(-1)).toMatchObject({ kind: 'assistant', text: 'Model reply 7' })
+    expect(latest.detail.entries.every(item => item.kind === 'user' || item.kind === 'assistant')).toBe(true)
+    expect(latest.detail.before).toBeTruthy()
+    const [older] = await inspect({ ...input, before: latest.detail.before })
+    if (older?.kind !== 'detail') throw new Error('Expected older dialogue')
+    expect(older.detail.entries.filter(item => item.kind === 'user').map(item => item.text))
+      .toEqual(['Human input 1', 'Human input 2'])
+  })
+
+  it('uses saved session names in preference to prompt text or IDs', async () => {
+    await write('.codex/session_index.jsonl', [{ id: codexId, thread_name: 'Named Codex work' }])
+    await write('.gemini/antigravity-cli/history.jsonl', [{ conversationId: 'agy-one', display: 'Named AGY work', workspace: '/work/repo' }])
+    await write('.claude/projects/work/claude-one.jsonl', [
+      { type: 'user', sessionId: 'claude-one', cwd: '/work/repo', message: { content: 'First prompt' } },
+      { type: 'custom-title', customTitle: 'Named Claude work' },
+      { type: 'ai-title', aiTitle: 'Generated alternative' },
+    ])
+    const snapshot = await inspect({ operation: 'snapshot' })
+    for (const [tool, title] of [['codex', 'Named Codex work'], ['agy', 'Named AGY work'], ['claude', 'Named Claude work']]) {
+      const found = snapshot.find(item => item.kind === 'tool' && item.tool === tool)
+      expect(found?.kind === 'tool' && found.snapshot.sessions[0]).toMatchObject({ title, cwd: '/work/repo' })
+    }
+  })
+
+  it('reads and pages OpenCode v2 records when the legacy session table is absent', async () => {
+    database!.exec(`
+      DROP TABLE session;
+      CREATE TABLE session_v2 (id TEXT, title TEXT, directory TEXT, time_updated INTEGER);
+      CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT);
+      CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, data TEXT);
+      INSERT INTO session_v2 VALUES ('ses_v2', 'OpenCode v2', '/work/repo', 1796688000000);
+      INSERT INTO session_message VALUES ('prompt', 'ses_v2', 'user', 1, '{"text":"Earlier prompt"}');
+      INSERT INTO session_message VALUES ('answer', 'ses_v2', 'assistant', 2, '{}');
+    `)
+    const part = database!.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?)')
+    for (let ordinal = 0; ordinal < 99; ordinal++) {
+      part.run('answer', 'ses_v2', ordinal, 'text', JSON.stringify({ text: 'Recorded response' }))
+    }
+    part.run('answer', 'ses_v2', 99, 'tool', '{"name":"bash","state":{"input":{"command":"pytest"},"content":[{"type":"text","text":"v2 tool output"}]}}')
+    const before = await fingerprint(root)
+    const observation = (await inspect({ operation: 'snapshot' })).find(item => item.kind === 'tool' && item.tool === 'opencode')
+    if (observation?.kind !== 'tool') throw new Error('Expected OpenCode sessions')
+    expect(observation.snapshot.error).toBeNull()
+    const session = observation.snapshot.sessions[0]!
+    expect(session.format).toBe('opencode-sqlite-v2')
+    const [latest] = await inspect({ operation: 'detail', ...session })
+    if (latest?.kind !== 'detail') throw new Error('Expected OpenCode detail')
+    expect(latest.detail.entries.at(-1)).toMatchObject({ kind: 'tool-result', text: 'v2 tool output' })
+    expect(latest.detail.before).toBe('2:0')
+    const [earlier] = await inspect({ operation: 'detail', ...session, before: latest.detail.before })
+    expect(earlier?.kind === 'detail' && earlier.detail.entries).toMatchObject([{ kind: 'user', text: 'Earlier prompt' }])
+    expect(await fingerprint(root)).toEqual(before)
+  })
+
+  it('reads inline assistant content from early OpenCode v2 databases', async () => {
+    database!.exec(`
+      DROP TABLE session;
+      CREATE TABLE session_v2 (id TEXT, title TEXT, directory TEXT, time_updated INTEGER);
+      CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT);
+      INSERT INTO session_v2 VALUES ('ses_v2', 'Early OpenCode v2', '/work/repo', 1796688000000);
+      INSERT INTO session_message VALUES ('answer', 'ses_v2', 'assistant', 1, '{"content":[{"type":"text","text":"Inline response"}]}');
+    `)
+    const observation = (await inspect({ operation: 'snapshot' })).find(item => item.kind === 'tool' && item.tool === 'opencode')
+    if (observation?.kind !== 'tool') throw new Error('Expected OpenCode sessions')
+    const [detail] = await inspect({ operation: 'detail', ...observation.snapshot.sessions[0] })
+    expect(detail?.kind === 'detail' && detail.detail.entries).toMatchObject([{ kind: 'assistant', text: 'Inline response' }])
+  })
+
+  it('discovers an AGY full plaintext transcript without its private database', async () => {
+    await rm(join(root, '.gemini/antigravity-cli/conversations/agy-one.db'))
+    await rm(join(root, '.gemini/antigravity-cli/brain/agy-one/.system_generated/logs/transcript.jsonl'))
+    await write('.gemini/antigravity-cli/brain/agy-one/.system_generated/logs/transcript_full.jsonl', [
+      { type: 'USER_INPUT', content: 'Read the full transcript', created_at: stamp },
+    ])
+    const agy = (await inspect({ operation: 'snapshot' })).find(item => item.kind === 'tool' && item.tool === 'agy')
+    if (agy?.kind !== 'tool') throw new Error('Expected AGY')
+    expect(agy.snapshot.warnings).toEqual([])
+    expect(agy.snapshot.sessions[0]).toMatchObject({ id: 'agy-one', title: 'Read the full transcript' })
+    const [detail] = await inspect({ operation: 'detail', ...agy.snapshot.sessions[0] })
+    expect(detail?.kind === 'detail' && detail.detail.entries).toMatchObject([{ kind: 'user', text: 'Read the full transcript' }])
+  })
+
+  it('classifies AGY thinking and tool calls outside the recorded dialogue', async () => {
+    await write('.gemini/antigravity-cli/brain/agy-one/.system_generated/logs/transcript.jsonl', [
+      { type: 'PLANNER_RESPONSE', thinking: 'Recorded thought', tool_calls: [{ name: 'check' }] },
+      { type: 'PLANNER_RESPONSE', content: '**Recorded answer**' },
+    ])
+    const agy = (await inspect({ operation: 'snapshot' })).find(item => item.kind === 'tool' && item.tool === 'agy')
+    if (agy?.kind !== 'tool') throw new Error('Expected AGY')
+    const [message] = await inspect({ operation: 'detail', ...agy.snapshot.sessions[0] })
+    if (message?.kind !== 'detail') throw new Error('Expected AGY context')
+    expect(message.detail.entries).toMatchObject([
+      { kind: 'context', text: 'Recorded thought' },
+      { kind: 'tool-call' },
+      { kind: 'assistant', text: '**Recorded answer**' },
+    ])
   })
 
   it('reports AGY private formats explicitly', async () => {
@@ -177,6 +304,122 @@ describe('read-only host inspection', () => {
     }
   })
 
+  it.skipIf(process.platform !== 'linux')('links an AGY process holding a plaintext transcript by its conversation directory', async () => {
+    const path = `.gemini/antigravity-cli/brain/${codexId}/.system_generated/logs/transcript.jsonl`
+    await write(path, [{ type: 'USER_INPUT', content: 'Session held open' }])
+    const child = spawn('python3', ['-c', 'import sys,time; f=open(sys.argv[1]); print("ready",flush=True); time.sleep(60)', join(root, path)], {
+      argv0: 'agy', stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    const exited = once(child, 'close')
+    try {
+      await once(child.stdout, 'data')
+      const observed = (await inspect({ operation: 'snapshot' })).find(item => item.kind === 'host')
+      const running = observed?.kind === 'host' && observed.host.processes.agy.find(entry => entry.pid === child.pid)
+      expect(running).toMatchObject({ sessionIds: [codexId] })
+    } finally {
+      child.kill('SIGTERM')
+      await exited
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux')('marks native activity only during observed CLI work', async () => {
+    const rollout = '.codex/sessions/2026/12/08/rollout-test.jsonl'
+    const agyLog = '.gemini/antigravity-cli/brain/agy-one/.system_generated/logs/transcript.jsonl'
+    const codex = [{ type: 'session_meta', payload: { id: codexId, cwd: root } }]
+    const event = (type: string) => ({ type: 'event_msg', payload: { type } })
+    const toolOutput = { type: 'response_item', payload: { type: 'function_call_output', output: 'a'.repeat(410_000) } }
+    const afterTool = [toolOutput, event('exec_command_end')]
+    await write(rollout, [...codex, event('task_started'), ...afterTool])
+    await write(agyLog, [{ type: 'PLANNER_RESPONSE', status: 'RUNNING' }])
+    database!.exec(`
+      CREATE TABLE session_v2 (id TEXT, title TEXT, directory TEXT, time_updated INTEGER, time_busy INTEGER, time_idle INTEGER)
+    `)
+    const updated = Date.now()
+    database!.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?)').run('ses_running', 'Running work', root, updated, updated, null)
+    const snapshot = async () => {
+      const observed = await inspect({ operation: 'snapshot', activityWindowMs: 60_000 })
+      return Object.fromEntries(observed.flatMap(message =>
+        message.kind === 'tool' ? [[message.tool, message.snapshot.sessions[0]?.activity]] : []))
+    }
+    expect(await snapshot()).toMatchObject({ codex: 'unknown', agy: 'unknown', opencode: 'unknown' })
+    const children = ['codex', 'agy', 'opencode'].map(argv0 => spawn('/bin/sleep', ['60'], {
+      argv0, cwd: root, stdio: 'ignore',
+    }))
+    const exited = children.map(child => once(child, 'close'))
+    try {
+      await Promise.all(children.map(child => once(child, 'spawn')))
+      expect(await snapshot()).toMatchObject({ codex: 'running', agy: 'running', opencode: 'running' })
+      await write(rollout, [...codex, event('task_started'), ...afterTool, event('task_complete')])
+      await write(agyLog, [{ type: 'PLANNER_RESPONSE', status: 'RUNNING' }, { type: 'PLANNER_RESPONSE', status: 'DONE' }])
+      database!.prepare('UPDATE session_v2 SET time_idle = ?').run(updated + 1)
+      expect(await snapshot()).toMatchObject({ codex: 'unknown', agy: 'unknown', opencode: 'unknown' })
+    } finally {
+      for (const child of children) child.kill('SIGTERM')
+      await Promise.allSettled(exited)
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux')('attributes an active Guardian review to its explicitly recorded parent', async () => {
+    const reviewId = '22222222-2222-4222-8222-222222222222'
+    const unchangedId = '33333333-3333-4333-8333-333333333333'
+    const directory = '.codex/sessions/2026/12/08'
+    const review = `${directory}/rollout-${reviewId}.jsonl`
+    const meta = { type: 'session_meta', payload: {
+      id: reviewId, cwd: root, source: { subagent: { other: 'guardian' } },
+      thread_source: 'guardian_review', parent_thread_id: codexId,
+    } }
+    const event = (type: string) => ({ type: 'event_msg', payload: { type } })
+    await write(`${directory}/rollout-test.jsonl`, [{ type: 'session_meta', payload: { id: codexId, cwd: root } }, event('task_complete')])
+    await write(`${directory}/rollout-${unchangedId}.jsonl`, [{ type: 'session_meta', payload: { id: unchangedId, cwd: root, source: 'cli' } }])
+    await write('.codex/session_index.jsonl', [{ id: unchangedId, thread_name: 'Guardian review' }])
+    await write(review, [meta, event('task_started')])
+    const proc = spawn('/bin/sleep', ['60'], { argv0: 'codex', cwd: root, stdio: 'ignore' })
+    const exited = once(proc, 'close')
+    try {
+      await once(proc, 'spawn')
+      const sessions = async () => {
+        const observation = (await inspect({ operation: 'snapshot', activityWindowMs: 60_000 }))
+          .find(item => item.kind === 'tool' && item.tool === 'codex')
+        if (observation?.kind !== 'tool') throw new Error('Expected Codex sessions')
+        return Object.fromEntries(observation.snapshot.sessions.map(session => [session.id, session]))
+      }
+      const active = await sessions()
+      expect(active[codexId]?.activity).toBe('reviewing')
+      expect(active[reviewId]).toMatchObject({ reviewParentId: codexId, activity: 'running' })
+      expect(active[unchangedId]).not.toHaveProperty('reviewParentId')
+      await write(review, [meta, event('task_started'), event('task_complete')])
+      expect((await sessions())[codexId]?.activity).toBe('unknown')
+    } finally {
+      proc.kill('SIGTERM')
+      await exited
+    }
+  })
+
+  it('persists a renamed panel title across Host instances without changing the transcript', async () => {
+    const config = { directory: join(root, 'connections'), python: await fixturePython(), timeoutMs: 20000, refreshIntervalMs: 15000 }
+    const service = new HostCliService(config)
+    const base = 'http://local/api/host-cli'
+    async function readCodex(host: HostCliService): Promise<CliSnapshot> {
+      const scan = await (await host.fetch(new Request(base + '?op=scan'))).json() as HostScan
+      return (await host.fetch(new Request(base + `?scan=${scan.scan}&tool=codex`))).json() as Promise<CliSnapshot>
+    }
+    const transcript = join(root, '.codex/sessions/2026/12/08/rollout-test.jsonl')
+    const original = await readFile(transcript)
+    try {
+      const originalSession = (await readCodex(service)).sessions[0]!
+      const endpoint = base + `?op=rename-session&tool=codex&session=${originalSession.key}`
+      const rename = (title: string) => service.fetch(new Request(endpoint, { method: 'POST', body: JSON.stringify(title) }))
+      expect((await rename('   ')).status).toBe(400)
+      expect(await (await rename('  Readable review title  ')).json()).toEqual({ title: 'Readable review title' })
+      expect((await readCodex(service)).sessions[0]?.title).toBe('Readable review title')
+    } finally { await service.dispose() }
+    const restarted = new HostCliService(config)
+    try {
+      expect((await readCodex(restarted)).sessions[0]?.title).toBe('Readable review title')
+      expect(await readFile(transcript)).toEqual(original)
+    } finally { await restarted.dispose() }
+  })
+
   it('persists SSH credentials privately and returns only public connection fields', async () => {
     const service = new HostCliService({ directory: join(root, 'connections'), python: 'python3', timeoutMs: 20000, refreshIntervalMs: 15000 })
     try {
@@ -211,13 +454,7 @@ describe('read-only host inspection', () => {
   })
 
   it('keeps known context available after a failed refresh and an expired observation', async () => {
-    const python = join(root, 'python-with-fixtures')
-    const environment = {
-      HOME: root, DSH_HOST_CLI_HOME: root, CODEX_HOME: join(root, '.codex'),
-      CLAUDE_CONFIG_DIR: join(root, '.claude'), XDG_DATA_HOME: join(root, '.local/share'),
-    }
-    await writeFile(python, '#!/usr/bin/env python3\nimport os, sys\nos.environ.update(' + JSON.stringify(environment) +
-      ')\nos.execvp("python3", ["python3"] + sys.argv[1:])\n', { mode: 0o700 })
+    const python = await fixturePython()
     const service = new HostCliService({ directory: join(root, 'connections'), python, timeoutMs: 20000, refreshIntervalMs: 15000 })
     try {
       const read = (query: string): Promise<Response> => service.fetch(new Request(`http://dsh/api/host-cli?${query}`))

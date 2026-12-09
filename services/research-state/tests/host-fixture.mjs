@@ -13,7 +13,7 @@ export function cliEnvironment(root) {
   }
 }
 
-export async function writeCliFixtures(root) {
+export async function writeCliFixtures(root, { guardian = false } = {}) {
   const stamp = '2026-12-08T00:00:00Z'
   const write = async (path, records) => {
     await mkdir(join(root, path, '..'), { recursive: true, mode: 0o755 })
@@ -22,10 +22,25 @@ export async function writeCliFixtures(root) {
   await write('.codex/sessions/2026/12/08/rollout-smoke.jsonl', [
     { type: 'session_meta', payload: { id: '11111111-1111-4111-8111-111111111111', cwd: '/work/repo' } },
     { type: 'response_item', timestamp: stamp, payload: { type: 'message', role: 'user', content: [{ text: 'Codex read-only smoke' }] } },
+    ...Array.from({ length: 6 }, (_, index) => ({
+      type: 'response_item', timestamp: stamp, payload: { type: 'message', role: 'user', content: [{ text: `Recent human input ${index + 1}` }] },
+    })),
     { type: 'response_item', timestamp: stamp, payload: { type: 'function_call', name: 'exec_command', arguments: '{"cmd":"pytest"}' } },
     { type: 'response_item', timestamp: stamp, payload: { type: 'function_call_output', output: 'Codex fixture tool output' } },
+    { type: 'response_item', timestamp: stamp, payload: { type: 'message', role: 'assistant', content: [{
+      text: 'The **parser** passed.\n\n| Check | Result |\n| --- | --- |\n| Parser | Passed |\n\n```json\n{"passed":2}\n```',
+    }] } },
     { type: 'compacted', timestamp: stamp, payload: { message: 'Keep the parser compatible' } },
   ])
+  if (guardian) {
+    const guardianId = '22222222-2222-4222-8222-222222222222'
+    await write('.codex/session_index.jsonl', [{ id: guardianId, thread_name: 'Guardian review' }])
+    await write(`.codex/sessions/2026/12/08/rollout-${guardianId}.jsonl`, [
+      { type: 'session_meta', payload: { id: guardianId, cwd: '/work/repo', thread_source: 'guardian_review',
+        parent_thread_id: '11111111-1111-4111-8111-111111111111' } },
+      { type: 'response_item', timestamp: stamp, payload: { type: 'message', role: 'assistant', content: [{ text: 'Approval fixture review' }] } },
+    ])
+  }
   await write('.claude/projects/repo/claude-fixture.jsonl', [
     { type: 'user', sessionId: 'claude-fixture', cwd: '/work/repo', timestamp: stamp, message: { content: 'Claude Code read-only smoke' } },
     { type: 'assistant', timestamp: stamp, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'pytest' } }] } },

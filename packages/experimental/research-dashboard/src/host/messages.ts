@@ -8,8 +8,9 @@ const session = z.object({
   key: z.string().regex(/^[0-9a-f]{64}$/).transform(value => value as CliSessionKey),
   id: z.string().max(256).transform(value => value as CliSessionId),
   title: z.string().max(240), cwd: text.nullable(), updatedAt: z.string(), source: text,
-  format: z.enum(['codex-jsonl', 'claude-jsonl', 'agy-jsonl', 'agy-private-db', 'opencode-sqlite', 'opencode-json']),
-  activity: z.literal('unknown'),
+  format: z.enum(['codex-jsonl', 'claude-jsonl', 'agy-jsonl', 'agy-private-db', 'opencode-sqlite', 'opencode-sqlite-v2', 'opencode-json']),
+  activity: z.enum(['unknown', 'running', 'reviewing']),
+  reviewParentId: z.string().max(256).transform(value => value as CliSessionId).nullable().optional(),
 })
 const process = z.object({
   pid: z.number().int().positive(), parentPid: z.number().int().nonnegative(), started: text,

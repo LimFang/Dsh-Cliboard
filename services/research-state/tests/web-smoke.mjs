@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { setTimeout } from 'node:timers/promises'
 import { createStateServer } from '../server.mjs'
 import { cliEnvironment, writeCliFixtures } from './host-fixture.mjs'
 import {
-  launchUrl, redactLaunchTokens, seedSmokeTask, stateClient, testOverlay, verifyResearchWeb, writeSmokeArtifacts,
+  launchUrl, redactLaunchTokens, seedSmokeTask, stateClient, verifyResearchWeb, writeSmokeArtifacts,
 } from './web-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
@@ -33,13 +33,11 @@ let child
 let output = ''
 try {
   await mkdir(env.DSH_HOME)
-  const overlay = join(temp, 'test.patch.yml')
-  await writeFile(overlay, testOverlay)
   await writeSmokeArtifacts(temp)
-  await writeCliFixtures(join(temp, 'cli-home'))
+  await writeCliFixtures(join(temp, 'cli-home'), { guardian: true })
   await seedSmokeTask(stateClient(env.DSH_RESEARCH_URL, operatorToken))
   child = spawn(process.execPath, ['--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', '--patch', 'packages/experimental/research-dashboard/cordis.source.patch.yml',
-    '--patch', overlay, '--no-open', '--port', String(port)],
+    '--no-open', '--port', String(port)],
   { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { output += chunk })
   const deadline = Date.now() + 45_000
