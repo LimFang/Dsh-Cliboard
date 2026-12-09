@@ -66,6 +66,7 @@ export function HostPage({ getHostState, subscribeHostState, refresh, add, remov
   const [host, setHost] = useState<HostId>('local' as HostId)
   const [adding, setAdding] = useState(false)
   const [selection, setSelection] = useState<SessionSelection>()
+  const [pins, setPins] = useState<SessionSelection[]>([])
   const [error, setError] = useState<string>()
   const [railExpanded, setRailExpanded] = useState(false)
   const panelHeading = useRef<HTMLHeadingElement>(null)
@@ -82,11 +83,36 @@ export function HostPage({ getHostState, subscribeHostState, refresh, add, remov
   const reviews = selectedSession && selectedSession.reviewParentId === undefined
     ? selectedSessions.filter(session => session.reviewParentId === selectedSession.id)
     : []
-  const selectSession = (tool: CliTool, session: CliSession): void => {
-    if (!view?.observation || (selection?.tool === tool && selection.key === session.key)) return
-    setRailExpanded(false)
-    setSelection({ host, scan: view.observation.scan, tool, id: session.id, key: session.key, title: sessionTitle(session, t(tool)) })
+  const hostPins = pins.filter(item => item.host === host)
+  const matches = (left: SessionSelection, right: SessionSelection) =>
+    left.host === right.host && left.tool === right.tool && left.key === right.key
+  const togglePin = (item: SessionSelection) => {
+    setPins(current => current.some(pin => matches(pin, item))
+      ? current.filter(pin => !matches(pin, item)) : [...current, item])
   }
+  const isPinned = (tool: CliTool, key: string) => hostPins.some(pin => pin.tool === tool && pin.key === key)
+  const makeSelection = (tool: CliTool, session: CliSession): SessionSelection | undefined => view?.observation
+    && { host, scan: view.observation.scan, tool, id: session.id, key: session.key, title: sessionTitle(session, t(tool)) }
+  const pinSession = (tool: CliTool, session: CliSession) => {
+    const item = makeSelection(tool, session)
+    if (item) togglePin(item)
+  }
+  const selectSession = (tool: CliTool, session: CliSession): void => {
+    const item = makeSelection(tool, session)
+    if (!item || (selection && matches(selection, item))) return
+    setRailExpanded(false)
+    setSelection(item)
+  }
+  const renderPin = (item: SessionSelection) => {
+    const load = view?.tools[item.tool]
+    const session = load?.value?.sessions.find(record => record.key === item.key)
+    return <SessionDetail key={`pin:${item.tool}:${item.key}`} selection={item}
+      title={session ? sessionTitle(session, t(item.tool)) : item.title}
+      statusLabel={!view?.error && !load?.error ? activityLabel(session?.activity, t) : undefined}
+      watchLabel={t(item.tool)} pinned onPin={() => { togglePin(item) }}
+      refreshIntervalMs={state.refreshIntervalMs} rename={rename} t={t} />
+  }
+  const otherPins = hostPins.filter(item => !selection || !matches(item, selection))
   const goBack = (): void => {
     setSelection(undefined)
     panelHeading.current?.focus({ preventScroll: true })
@@ -147,25 +173,37 @@ export function HostPage({ getHostState, subscribeHostState, refresh, add, remov
               return <section key={kind + tool}>
                 <h3 className={css.sectionTitle}>{t(tool)}</h3>
                 <SessionList sessions={sessions} fallback={t(tool)} t={t}
-                  showActivity={showActivity} selectedKey={selection.key} compact
+                  showActivity={showActivity} selectedKey={selection.tool === tool ? selection.key : undefined} compact
+                  isPinned={key => isPinned(tool, key)} onPin={session => { pinSession(tool, session) }}
                   onSelect={session => { selectSession(tool, session) }} />
               </section>
             }))}
           </div>
         </nav>
-        <SessionDetail key={selection.key} selection={selection}
-          title={selectedSession ? sessionTitle(selectedSession, t(selection.tool)) : selection.title}
-          statusLabel={!view?.error && !selectedTool?.error ? activityLabel(selectedSession?.activity, t) : undefined}
-          reviews={reviews} onReview={session => { selectSession(selection.tool, session) }}
-          refreshIntervalMs={state.refreshIntervalMs} rename={rename} t={t} />
+        <div className={otherPins.length ? css.liveGrid : undefined}>
+          <SessionDetail key={selection.tool + selection.key} selection={selection}
+            bounded={otherPins.length > 0} pinned={isPinned(selection.tool, selection.key)}
+            onPin={() => { togglePin(selection) }}
+            title={selectedSession ? sessionTitle(selectedSession, t(selection.tool)) : selection.title}
+            statusLabel={!view?.error && !selectedTool?.error ? activityLabel(selectedSession?.activity, t) : undefined}
+            reviews={reviews} onReview={session => { selectSession(selection.tool, session) }}
+            refreshIntervalMs={state.refreshIntervalMs} rename={rename} t={t} />
+          {otherPins.map(renderPin)}
+        </div>
       </div>
     </div> : <div className={css.cliGrid}>
-      {groups.map(group => <ToolCard key={host + group.tool} group={group} observed={!!view?.observation} t={t}
-        onSelect={session => { selectSession(group.tool, session) }} />)}
+      {groups.map(group => {
+        const cards = hostPins.filter(item => item.tool === group.tool)
+        return <ToolCard key={host + group.tool} group={group} observed={!!view?.observation} t={t}
+          isPinned={key => isPinned(group.tool, key)} onPin={session => { pinSession(group.tool, session) }}
+          onSelect={session => { selectSession(group.tool, session) }}
+          liveCards={cards.length > 0 && <div className={css.liveGrid}>{cards.map(renderPin)}</div>} />
+      })}
     </div>}
     {current?.kind === 'ssh' && <div className={css.actions}>
       <button className={css.link} type="button" onClick={() => {
         void remove(host).then(() => {
+          setPins(current => current.filter(item => item.host !== host))
           setHost('local' as HostId)
           setSelection(undefined)
         }, (reason: unknown) => { setError(String(reason)) })
@@ -174,23 +212,27 @@ export function HostPage({ getHostState, subscribeHostState, refresh, add, remov
   </main>
 }
 
-function ToolCard({ group, observed, t, onSelect }: {
+function ToolCard({ group, observed, t, onSelect, isPinned, onPin, liveCards }: {
   group: ReturnType<typeof groupSessions>
   observed: boolean
+  liveCards: ReactNode
+  isPinned: (key: string) => boolean
+  onPin: (session: CliSession) => void
   t: Translate
   onSelect: (session: CliSession) => void
 }) {
   const { tool, load, processes, sessions, showActivity } = group
   const active = [...group.working, ...group.linked]
   const { history } = group
-  return <section className={css.attempt} data-tool={tool} aria-label={t(tool)}>
+  return <section className={liveCards ? `${css.attempt} ${css.toolWithLiveCards}` : css.attempt} data-tool={tool} aria-label={t(tool)}>
     <header className={css.attemptHeader}>
       <h2>{t(tool)}</h2>
       {observed && <span className={css.processCount}>{t('processCount')} {processes.length}</span>}
     </header>
+    {liveCards}
     {active.length > 0 && <>
       <h3 className={css.sectionTitle}>{t('activeSessions')}</h3>
-      <SessionList sessions={active} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} />
+      <SessionList sessions={active} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} isPinned={isPinned} onPin={onPin} />
     </>}
     {processes.map(process => {
       const linked = sessions.filter(session => process.sessionIds.includes(session.id))
@@ -203,7 +245,7 @@ function ToolCard({ group, observed, t, onSelect }: {
         </button>}
         {linked.length !== 1 && candidates.length > 0 && <details>
           <summary>{t(linked.length ? 'chooseLinkedSession' : 'chooseRecentSession')}</summary>
-          <SessionList sessions={candidates} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} />
+          <SessionList sessions={candidates} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} isPinned={isPinned} onPin={onPin} />
         </details>}
         <code>{process.command}</code>
         {process.cwd && <span className={css.meta}>{process.cwd}</span>}
@@ -218,20 +260,24 @@ function ToolCard({ group, observed, t, onSelect }: {
       {sessions.length === 0 && <p className={css.note}>{t('noSessions')}</p>}
       {history.length > 0 && <details className={css.sessionHistory}>
         <summary>{t('otherSessions')} ({history.length})</summary>
-        <SessionList sessions={history} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} />
+        <SessionList sessions={history} fallback={t(tool)} t={t} showActivity={showActivity} onSelect={onSelect} isPinned={isPinned} onPin={onPin} />
       </details>}
       {load.value.truncated && <p className={css.meta}>{t('limitedSessions')}</p>}
     </>}
   </section>
 }
 
-function SessionList({ sessions, fallback, t, showActivity, selectedKey, compact, onSelect }: {
-  sessions: CliSession[]; fallback: string; t: Translate; showActivity: boolean; selectedKey?: string; compact?: boolean
+function SessionList({ sessions, fallback, t, showActivity, selectedKey, compact, onSelect, isPinned, onPin }: {
+  sessions: CliSession[]; fallback: string; t: Translate; showActivity: boolean; selectedKey?: string | undefined; compact?: boolean
   onSelect: (session: CliSession) => void
+  isPinned?: (key: string) => boolean
+  onPin?: (session: CliSession) => void
 }) {
   return <ul className={css.tasks}>{sessions.map(session => {
     const status = showActivity ? activityLabel(session.activity, t) : undefined
-    return <li key={session.key}>
+    const pinned = isPinned?.(session.key) ?? false
+    const pinLabel = t(pinned ? 'unpinSession' : 'pinSession')
+    return <li key={session.key} className={onPin ? css.pinRow : undefined}>
       <button type="button" className={css.task} aria-current={session.key === selectedKey ? 'true' : undefined}
         onClick={() => { onSelect(session) }}>
         <span className={css.summary}>
@@ -245,6 +291,9 @@ function SessionList({ sessions, fallback, t, showActivity, selectedKey, compact
           </>}
         </span>
       </button>
+      {onPin && <button type="button" className={css.button}
+        aria-label={pinLabel} aria-description={sessionTitle(session, fallback)}
+        onClick={() => { onPin(session) }}>{compact ? t(pinned ? 'unpinShort' : 'pinShort') : pinLabel}</button>}
     </li>
   })}</ul>
 }
@@ -298,11 +347,14 @@ function HostForm({ t, add, onAdded, onCancel }: { t: Translate; add: Props['add
   </form>
 }
 
-function SessionDetail({ selection, title, statusLabel, reviews, onReview, refreshIntervalMs, rename, t }: {
-  selection: SessionSelection; title: string; statusLabel: string | undefined; reviews: CliSession[]
-  onReview: (session: CliSession) => void; refreshIntervalMs: number | undefined; rename: Props['rename']; t: Translate
+function SessionDetail({ selection, title, statusLabel, reviews = [], onReview, refreshIntervalMs, rename, t, watchLabel, bounded, pinned, onPin }: {
+  selection: SessionSelection; title: string; statusLabel: string | undefined; reviews?: CliSession[]
+  onReview?: (session: CliSession) => void; refreshIntervalMs: number | undefined; rename: Props['rename']; t: Translate
+  watchLabel?: string; bounded?: boolean; pinned: boolean; onPin: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const liveEntries = useRef<HTMLDivElement>(null)
+  const followLatest = useRef(true)
   const [showTrace, setShowTrace] = useState(false)
   const [retry, setRetry] = useState(0)
   const [titleDraft, setTitleDraft] = useState<string>()
@@ -319,9 +371,10 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
     }, () => { setTitleFailed(true) }).finally(() => { setSavingTitle(false) })
   }
   useLayoutEffect(() => {
+    if (watchLabel) return
     heading.current?.focus({ preventScroll: true })
     heading.current?.scrollIntoView({ block: 'start' })
-  }, [selection])
+  }, [selection, watchLabel])
   const markdownLabels = useMemo<MarkdownLabels>(() => ({
     code: {
       copyLabel: t('copyCode'), copiedLabel: t('copiedCode'),
@@ -331,6 +384,10 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
   }), [t])
   const [detail, setDetail] = useState<CliDetail>()
   const [entries, setEntries] = useState<CliEntry[]>([])
+  useLayoutEffect(() => {
+    const pane = liveEntries.current
+    if (pane && followLatest.current) pane.scrollTop = pane.scrollHeight
+  }, [entries])
   const [before, setBefore] = useState<string>()
   const [busy, setBusy] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -378,16 +435,20 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
   }
   const dialogueCount = entries.filter(item => item.kind === 'user' || item.kind === 'assistant').length
   const traceCount = entries.length - dialogueCount
-  return <section className={`${css.attempt} ${css.transcript}`}>
+  return <section className={`${css.attempt} ${css.transcript}`} aria-label={watchLabel ? `${watchLabel} · ${title}` : undefined}>
+    {watchLabel && <p className={css.meta}>{watchLabel}</p>}
     <header className={css.transcriptHeader}>
       <h2 ref={heading} tabIndex={-1} className={css.sessionTitle}>
         <span>{title}</span>
         {statusLabel && <WorkingIndicator label={statusLabel} />}
       </h2>
-      {titleDraft === undefined && <button type="button" className={css.button} onClick={() => {
-        setTitleFailed(false)
-        setTitleDraft(title)
-      }}>{t('renameSession')}</button>}
+      <div className={css.actions}>
+        <button type="button" className={css.button} onClick={onPin}>{t(pinned ? 'unpinSession' : 'pinSession')}</button>
+        {!watchLabel && titleDraft === undefined && <button type="button" className={css.button} onClick={() => {
+          setTitleFailed(false)
+          setTitleDraft(title)
+        }}>{t('renameSession')}</button>}
+      </div>
     </header>
     {titleDraft !== undefined && <form className={css.renameForm} onSubmit={saveTitle}>
       <label>{t('sessionTitle')}
@@ -403,7 +464,7 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
       </div>
       {titleFailed && <p role="alert" className={css.failure}>{t('renameSessionFailed')}</p>}
     </form>}
-    {reviews.length > 0 && <details className={css.sessionHistory}>
+    {onReview && reviews.length > 0 && <details className={css.sessionHistory}>
       <summary>{t('guardianReviews')} ({reviews.length})</summary>
       <SessionList sessions={reviews} fallback={t('guardianReviews')} t={t} showActivity={statusLabel !== undefined} onSelect={onReview} />
     </details>}
@@ -415,7 +476,7 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
     {detail?.unavailable && <p role="status" className={css.note}>{t(detail.unavailable === 'private_transcript_format' ? 'privateFormat' : 'unsupportedTranscript')}</p>}
     {detail?.truncated && showTrace && <p className={css.note}>{t('contextExcerpt')}</p>}
     {!showTrace && detail && !detail.unavailable && <p className={css.note}>{t('recentTurns')}</p>}
-    {detail?.before && <button className={css.button} type="button" disabled={busy} onClick={() => {
+    {!watchLabel && detail?.before && <button className={css.button} type="button" disabled={busy} onClick={() => {
       if (detail.before) setBefore(detail.before)
     }}>{t('earlierContext')}</button>}
     <div className={css.actions}>
@@ -425,7 +486,13 @@ function SessionDetail({ selection, title, statusLabel, reviews, onReview, refre
       <button type="button" className={css.button} disabled={busy} onClick={readLatest}>{t('refreshSession')}</button>
     </div>
     {showTrace && detail && <p className={css.meta}>{detail.source}</p>}
-    <div className={css.contextEntries}>{entries.map((item, index) => {
+    <div className={watchLabel || bounded ? `${css.contextEntries} ${css.liveEntries}` : css.contextEntries}
+      ref={watchLabel ? liveEntries : undefined}
+      onScroll={watchLabel ? event => {
+        const pane = event.currentTarget
+        followLatest.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop < 8
+      } : undefined}
+      tabIndex={(watchLabel || bounded) && entries.length ? 0 : undefined}>{entries.map((item, index) => {
       const dialogue = item.kind === 'user' || item.kind === 'assistant'
       if (!dialogue && !showTrace) return null
       return <article key={index - entries.length} className={css.contextEntry} data-role={item.kind}>

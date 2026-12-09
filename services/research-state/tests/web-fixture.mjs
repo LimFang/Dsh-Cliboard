@@ -80,7 +80,7 @@ export async function verifyResearchWeb(login, playwrightRoot) {
     const capture = async (name) => {
       if (!process.env.DSH_RESEARCH_TEST_CAPTURE_DIR) return
       await mkdir(process.env.DSH_RESEARCH_TEST_CAPTURE_DIR, { recursive: true })
-      await page.screenshot({ path: join(process.env.DSH_RESEARCH_TEST_CAPTURE_DIR, `${name}.png`) })
+      await page.screenshot({ path: join(process.env.DSH_RESEARCH_TEST_CAPTURE_DIR, `${name}.png`), animations: 'disabled' })
     }
     await capture('host-cli-wide')
     let finishFailedRead
@@ -235,6 +235,44 @@ export async function verifyResearchWeb(login, playwrightRoot) {
     assert.match(await quick.getByRole('button', { name: /AGY read-only smoke|Renamed Codex review/ }).first().textContent(), /AGY read-only smoke/)
     await quick.getByRole('button', { name: 'Renamed Codex review', exact: true }).waitFor()
     await capture('host-cli-active-first')
+    await page.setViewportSize({ width: 1500, height: 900 })
+    await page.getByRole('button', { name: 'Back to sessions', exact: true }).click()
+    const pinCases = [
+      ['Codex', 'Renamed Codex review'], ['AGY', 'AGY read-only smoke'],
+      ['OpenCode', 'OpenCode read-only smoke'], ['Claude Code', 'Claude Code read-only smoke'],
+    ]
+    for (const [tool, title] of pinCases) {
+      const card = page.getByRole('region', { name: tool, exact: true })
+      const row = card.getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(title) }) })
+      if (tool !== 'AGY') await card.getByText(/^Other sessions/).click()
+      await row.getByRole('button', { name: 'Pin session', exact: true }).click()
+      const record = card.getByRole('region', { name: `${tool} · ${title}`, exact: true })
+      await record.getByText('Latest 5 turns of user input and model replies', { exact: true }).waitFor()
+    }
+    const codexWatch = page.getByRole('region', { name: 'Codex · Renamed Codex review', exact: true })
+    const nextRead = page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return url.pathname.endsWith('/api/host-cli') && url.searchParams.get('tool') === 'codex'
+        && url.searchParams.has('session')
+    })
+    await nextRead
+    await activeAgy.click()
+    const selectedHeading = page.getByRole('heading', { name: /AGY read-only smoke/ })
+    const selectedBox = await selectedHeading.boundingBox()
+    const wideWatch = await codexWatch.boundingBox()
+    assert.ok(selectedBox && wideWatch && wideWatch.x > selectedBox.x)
+    await codexWatch.getByText('Latest 5 turns of user input and model replies', { exact: true }).waitFor()
+    await capture('host-cli-pins-wide')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.locator('[data-sidebar-opener]').waitFor()
+    const narrowWatch = await codexWatch.boundingBox()
+    const narrowSelection = await selectedHeading.boundingBox()
+    assert.ok(narrowWatch && narrowSelection && Math.abs(narrowWatch.x - narrowSelection.x) < 40
+      && narrowWatch.y > narrowSelection.y)
+    await capture('host-cli-pins-narrow')
+    await codexWatch.getByRole('button', { name: 'Unpin session', exact: true }).click()
+    await codexWatch.waitFor({ state: 'detached' })
+
   } finally {
     await browser.close()
   }

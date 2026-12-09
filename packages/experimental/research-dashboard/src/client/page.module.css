@@ -422,3 +422,41 @@
     flex-wrap: wrap;
   }
 }
+
+.pinRow {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+.pinRow > .task {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pinRow > .button {
+  flex: 0 0 auto;
+}
+
+.toolWithLiveCards {
+  grid-column: 1 / -1;
+}
+
+.liveGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(20rem, calc(50% - 8px))), 1fr));
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+  margin-block: 8px;
+}
+
+.liveGrid > .transcript {
+  width: 100%;
+  min-width: 0;
+}
+
+.liveEntries {
+  max-height: 55vh;
+  overflow: auto;
+}
