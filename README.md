@@ -18,7 +18,7 @@ Review the [safety notice](SAFETY.md) before running the project.
 
 The experimental Research Dashboard brings research tasks and CLI sessions into the DSH Web UI. It collects recorded Codex, OpenCode, AGY, and Claude Code sessions from the current account and configured SSH hosts. Active sessions appear first, and session detail opens with the latest five user and model turns. Technical records are available on demand.
 
-The fork's [research releases](https://github.com/LimFang/deepseek-harness/releases) provide Docker images pinned by digest and a Compose deployment bundle. The deployment guide covers SSH forwarding, read-only host inspection, and persistent state. [Deployment guide](deploy/research/README.md) · [Dashboard reference](packages/experimental/research-dashboard/README.md)
+The fork's [research releases](https://github.com/LimFang/deepseek-harness/releases) provide Docker images pinned by digest and a Compose deployment bundle. The deployment guide covers SSH forwarding, read-only host inspection, and persistent state. [Deployment guide](https://github.com/LimFang/deepseek-harness/blob/feat/research-dashboard/deploy/research/README.md) · [Dashboard reference](https://github.com/LimFang/deepseek-harness/blob/feat/research-dashboard/packages/experimental/research-dashboard/README.md)
 
 ## Run
 
